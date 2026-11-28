@@ -1,0 +1,22 @@
+# Owners for the files that decide how this repo is checked, reviewed and published, and for the
+# source that decides what a wallet signs and where tokens go (.github/funds-safety.json and
+# .github/security-review.md). Everything else has no owner on purpose. The last matching line wins.
+
+# CI, the publish workflow, the agent instructions and this file.
+/.github/                  @tao-com-official/devops
+/AGENTS.md                 @tao-com-official/devops
+/CLAUDE.md                 @tao-com-official/devops
+/.claude/                  @tao-com-official/devops
+/.agents/                  @tao-com-official/devops
+/.gitleaks*                @tao-com-official/devops
+
+# The SDK source: addresses, amounts, signing, quotes and the public exports
+# (.github/security-review.md puts all of src/ in scope; every address_files entry in
+# .github/funds-safety.json is under src/).
+/src/                      @tao-com-official/devops
+
+# Dependencies, build configuration and what ships to npm.
+package.json               @tao-com-official/devops
+package-lock.json          @tao-com-official/devops
+/tsup.config.ts            @tao-com-official/devops
+/tsconfig.json             @tao-com-official/devops
