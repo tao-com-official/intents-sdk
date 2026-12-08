@@ -696,19 +696,26 @@ describe("API key", () => {
   });
 
   it("stops waiting for a hung login when the caller aborts", async () => {
-    const { fetchImpl } = services({ login: () => new Promise<Response>(() => {}) });
+    const { fetchImpl, authCalls } = services({ login: () => new Promise<Response>(() => {}) });
     const { sdk } = setup({ fetchImpl, apiKey: KEY });
     const controller = new AbortController();
     const pending = sdk.getQuote({ ...EXEC, user: USER }, { signal: controller.signal });
+    // Abort while the login is pending, not before the quote starts.
+    await vi.waitFor(() => expect(authCalls()).toHaveLength(1));
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: "ABORTED" });
   });
 
   it("stops waiting for a hung auth function when the caller aborts", async () => {
     const { fetchImpl, calls } = services();
-    const sdkWithAuth = new TaoIntents({ settlerLookup: false, fetch: fetchImpl as never, auth: () => new Promise<string>(() => {}) });
+    const auth = vi.fn((_signal?: AbortSignal) => new Promise<string>(() => {}));
+    const sdkWithAuth = new TaoIntents({ settlerLookup: false, fetch: fetchImpl as never, auth });
     const controller = new AbortController();
     const pending = sdkWithAuth.getQuote({ ...EXEC, user: USER }, { signal: controller.signal });
+    // Abort while the auth function is pending, not before the quote starts.
+    await vi.waitFor(() => expect(auth).toHaveBeenCalledTimes(1));
+    // The app's own token request gets the caller's signal, so it can be cancelled too.
+    expect(auth).toHaveBeenCalledWith(controller.signal);
     controller.abort();
     await expect(pending).rejects.toMatchObject({ code: "ABORTED" });
     expect(calls).toHaveLength(0);
