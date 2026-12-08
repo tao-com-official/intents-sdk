@@ -120,9 +120,22 @@ const intents = new TaoIntents({ quoterUrl: "/api/tao-quotes", partnerId: "<your
 // On your backend, POST /api/tao-quotes: forward the body as is, with your key's token.
 const quote = await fetch("https://www.tao.com/api/v1/intents/quotes", {
   method: "POST",
-  headers: { "content-type": "application/json", authorization: `Bearer ${keyToken}` }, // from POST /auth with your key
+  headers: { "content-type": "application/json", authorization: `Bearer ${await keyToken()}` },
   body: requestBody,
 });
+```
+
+Your backend gets `keyToken()` from the auth service (`https://api.dev.tao.com` on testnet) and caches it until
+shortly before it expires:
+
+```ts
+const res = await fetch("https://api.tao.com/auth", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ type: "API_KEY", username: process.env.TAO_API_KEY, password: process.env.TAO_API_SECRET }),
+  redirect: "error",
+});
+const { access_token, expires_in } = await res.json(); // 401: wrong or revoked key. expires_in is in seconds.
 ```
 
 `auth` takes a token you manage yourself (a string, or a function the SDK calls before every quote request with the

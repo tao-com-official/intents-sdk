@@ -86,16 +86,17 @@ async function login(
       signal: controller.signal,
     });
     text = await response.text().catch(() => "");
-  } catch (cause) {
+  } catch {
+    // No `cause`: a fetch error can echo the request, and the request carries the secret.
     const what = controller.signal.aborted ? "timed out" : "couldn't be reached";
-    throw new ApiKeyAuthError(`The TAO.com auth service ${what} (POST /auth).`, { cause });
+    throw new ApiKeyAuthError(`The TAO.com auth service ${what} (POST /auth).`);
   } finally {
     clearTimeout(timer);
   }
   const body = parseObject(text);
   if (!response.ok || typeof body.access_token !== "string" || typeof body.expires_in !== "number") {
-    const reason = typeof body.error_description === "string" ? `: ${body.error_description}` : "";
-    throw new ApiKeyAuthError(`POST /auth was refused (HTTP ${response.status})${reason}`, { status: response.status });
+    // Only the status: the reply's text could echo what was sent, the key and secret included.
+    throw new ApiKeyAuthError(`POST /auth was refused (HTTP ${response.status}).`, { status: response.status });
   }
   return { token: body.access_token, expiresIn: body.expires_in };
 }

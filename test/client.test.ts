@@ -750,7 +750,7 @@ describe("API key", () => {
     await expect(sdk.getQuote({ ...EXEC, user: USER })).rejects.toMatchObject({
       code: "API_KEY_AUTH_FAILED",
       status: 401,
-      message: expect.stringContaining("bad credentials"),
+      message: "POST /auth was refused (HTTP 401).",
     });
   });
 

@@ -49,11 +49,14 @@ export class InvalidParamsError extends TaoIntentsError {
   }
 }
 
-/** The TAO.com auth service refused the API key (`status` 401: wrong key or secret, or a revoked key). */
+/**
+ * The TAO.com auth service refused the API key (`status` 401: wrong key or secret, or a revoked key), or couldn't be
+ * reached (`status` undefined). It carries no cause and none of the service's reply, so the key never ends up in it.
+ */
 export class ApiKeyAuthError extends TaoIntentsError {
   readonly status: number | undefined;
-  constructor(message: string, options: { status?: number; cause?: unknown } = {}) {
-    super("API_KEY_AUTH_FAILED", message, { cause: options.cause });
+  constructor(message: string, options: { status?: number } = {}) {
+    super("API_KEY_AUTH_FAILED", message);
     this.status = options.status;
   }
 }

@@ -5,17 +5,29 @@ import { jsonResponse } from "./helpers";
 
 const KEY = { apiKey: crypto.randomUUID(), apiSecret: "secret", authBaseUrl: "https://auth.test" };
 const now = () => 0;
+const SECRET = "fake-secret-0c9f3e2a";
 const ok = () => jsonResponse({ access_token: "t", token_type: "Bearer", refresh_token: "r", expires_in: 1800 });
 
 describe("createApiKeyTokenSource", () => {
   afterEach(() => vi.useRealTimers());
 
-  it("wraps a network failure in ApiKeyAuthError with the cause", async () => {
-    const cause = new TypeError("fetch failed");
-    const source = createApiKeyTokenSource(KEY, (async () => Promise.reject(cause)) as never, now);
+  it("wraps a network failure in ApiKeyAuthError, with no cause", async () => {
+    const source = createApiKeyTokenSource(KEY, (async () => Promise.reject(new TypeError("fetch failed"))) as never, now);
     const error = await source.getToken().catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ApiKeyAuthError);
-    expect((error as ApiKeyAuthError).cause).toBe(cause);
+    expect((error as ApiKeyAuthError).cause).toBeUndefined();
+  });
+
+  it.each([
+    ["a network error", () => Promise.reject(new TypeError(`fetch failed: ${SECRET}`, { cause: { body: SECRET } }))],
+    ["a refusal", async () => jsonResponse({ error: "invalid_client", error_description: `bad secret ${SECRET}` }, 401)],
+  ])("never puts the secret in the error, even when %s echoes it", async (_case, reply) => {
+    const source = createApiKeyTokenSource({ ...KEY, apiSecret: SECRET }, (async () => reply()) as never, now);
+    const error = (await source.getToken().catch((e: unknown) => e)) as ApiKeyAuthError;
+    expect(error).toBeInstanceOf(ApiKeyAuthError);
+    for (const text of [error.message, String(error), JSON.stringify(error), String(error.stack), JSON.stringify(error.cause ?? null)]) {
+      expect(text).not.toContain(SECRET);
+    }
   });
 
   it.each([
