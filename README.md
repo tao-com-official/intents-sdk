@@ -105,15 +105,16 @@ const intents = new TaoIntents({
 
 The SDK logs in at `POST /auth`, keeps the token until 30 s before it expires, and shares one login between concurrent
 quotes. If the Quoter refuses the token (a revoked or rotated key), it logs in again and retries once. A wrong or
-revoked key throws `ApiKeyAuthError` (`API_KEY_AUTH_FAILED`).
+revoked key throws `ApiKeyAuthError` (`API_KEY_AUTH_FAILED`). With `apiKey` or `auth`, `quoterUrl` must use HTTPS, so
+the token is never sent in clear text.
 
 `apiKey` works on a server only: in a browser the secret would be visible to your users, so the SDK refuses to start
-with it there. A browser app gets the token from its own backend and passes `auth`, a function the SDK calls before
-every quote request:
+with it there (a browser page or worker, or React Native). A browser app gets the token from its own backend and
+passes `auth`, a function the SDK calls before every quote request with the request's `AbortSignal`:
 
 ```ts
 const intents = new TaoIntents({
-  auth: () => fetch("/api/tao-token").then((r) => r.text()),
+  auth: (signal) => fetch("/api/tao-token", { signal }).then((r) => r.text()),
   partnerId: "<your partner ID>",
 });
 ```

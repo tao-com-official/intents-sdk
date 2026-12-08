@@ -84,6 +84,13 @@ describe("createApiKeyTokenSource", () => {
     expect(() => createApiKeyTokenSource({ ...KEY, authBaseUrl: "https://api.tao.com/" }, fetch, now)).not.toThrow();
   });
 
+  it("refuses redirects on the login, so the secret can't be re-sent elsewhere", async () => {
+    const inits: RequestInit[] = [];
+    const source = createApiKeyTokenSource(KEY, (async (_url: string, init: RequestInit) => (inits.push(init), ok())) as never, now);
+    await source.getToken();
+    expect(inits.map((i) => i.redirect)).toEqual(["error"]);
+  });
+
   it("refuses to run in a browser, where the secret would be visible", () => {
     const scope = globalThis as { window?: unknown; document?: unknown };
     scope.window = {};

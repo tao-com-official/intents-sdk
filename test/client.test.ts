@@ -1,6 +1,6 @@
 import { BaseError, ContractFunctionRevertedError, type Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
-import { buildAttributionSuffix, TaoIntents, type ApiKeyOptions, type ProgressEvent } from "../src";
+import { buildAttributionSuffix, InvalidParamsError, TaoIntents, type ApiKeyOptions, type ProgressEvent } from "../src";
 import { decodeAbiParameters, encodeAbiParameters } from "viem";
 import { inputOrderDataParams, subtensorDataParams } from "../src/abi";
 import { encodeSs58, parseSubstrateAddress } from "../src/substrate";
@@ -756,5 +756,15 @@ describe("API key", () => {
 
   it("refuses apiKey together with auth", () => {
     expect(() => new TaoIntents({ apiKey: KEY, auth: "token" })).toThrow("either `apiKey` or `auth`");
+  });
+
+  it("sends a token only to an HTTPS Quoter URL, or plain HTTP on this machine", () => {
+    for (const quoterUrl of ["http://quoter.test/quotes", "https://u:p@quoter.test/quotes", "not a url"]) {
+      expect(() => new TaoIntents({ quoterUrl, auth: "token" })).toThrow(InvalidParamsError);
+      expect(() => new TaoIntents({ quoterUrl, apiKey: KEY })).toThrow(InvalidParamsError);
+    }
+    expect(() => new TaoIntents({ quoterUrl: "http://localhost:8080/quotes", auth: "token" })).not.toThrow();
+    // Without a token the URL is not restricted, as before.
+    expect(() => new TaoIntents({ quoterUrl: "http://quoter.test/quotes" })).not.toThrow();
   });
 });

@@ -67,8 +67,8 @@ import { SettlerRegistry, type SettlerChain } from "./deployments";
 import { buildOrder, buildOrder9737, encodeTransferTao, type OrderSwap } from "./order-data";
 import { Order, type OrderContext, type OrderRef } from "./order";
 import { encodeSs58, parseSubstrateAddress } from "./substrate";
-import { requestQuote, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
-import { createApiKeyTokenSource, type ApiKeyOptions } from "./api-key";
+import { requestQuote, type QuoterAuth, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
+import { createApiKeyTokenSource, secureUrl, type ApiKeyOptions } from "./api-key";
 import type { SubstrateBatchResult, SubstrateCall, SubstrateSigner } from "./substrate-signer";
 import { applySlippage, resolveSwapEstimate, usdToUsdc, type SwapEstimate } from "./swap";
 import type { CallOptions, InputKind, Quote, QuoteParams, TokenInput, WalletLike } from "./types";
@@ -102,7 +102,7 @@ export interface TaoIntentsOptions {
    * An access token you obtained yourself, sent to the Quoter as `Authorization: Bearer` (a function is called
    * per request). Use `apiKey` instead unless you manage tokens elsewhere; do not pass both.
    */
-  auth?: string | ((signal?: AbortSignal) => string | Promise<string>);
+  auth?: QuoterAuth;
   /**
    * Ask the Quoter which FullSettler each chain runs (one indicative quote per chain, the first time the chain is
    * used), so the SDK follows a settler migration on its own. Chains whose `intents` you set in `chains` are never
@@ -333,8 +333,11 @@ export class TaoIntents {
     let quoterAuth: Pick<QuoterClientOptions, "auth" | "onUnauthorized"> = {};
     if (tokens !== undefined) quoterAuth = { auth: (signal) => tokens.getToken(signal), onUnauthorized: () => tokens.invalidate() };
     else if (options.auth !== undefined) quoterAuth = { auth: options.auth };
+    const quoterUrl = options.quoterUrl ?? DEFAULT_QUOTER_URL;
+    // A token only goes to the Quoter over HTTPS.
+    if (quoterAuth.auth !== undefined) secureUrl(quoterUrl, "`quoterUrl`");
     this.#quoter = {
-      url: options.quoterUrl ?? DEFAULT_QUOTER_URL,
+      url: quoterUrl,
       fetch: fetchFn,
       timeoutMs: options.quoterTimeoutMs ?? 15_000,
       retries: options.quoterRetries ?? 1,

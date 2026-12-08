@@ -36,6 +36,9 @@ export interface QuoterResponse {
   approvalSpender?: string;
 }
 
+/** A bearer token for the Quoter, or a function that gets one (called per request with the caller's signal). */
+export type QuoterAuth = string | ((signal?: AbortSignal) => string | Promise<string>);
+
 export interface QuoterClientOptions {
   url: string;
   fetch: typeof fetch;
@@ -46,7 +49,7 @@ export interface QuoterClientOptions {
    * Bearer token for the Quoter, read on every attempt (a function gets the caller's signal). Omitted: no
    * `Authorization` header is sent.
    */
-  auth?: string | ((signal?: AbortSignal) => string | Promise<string>);
+  auth?: QuoterAuth;
   /** Called when the Quoter answers 401 to a token, before one more attempt with a fresh one. */
   onUnauthorized?: () => void;
 }

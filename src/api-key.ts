@@ -81,6 +81,8 @@ async function login(
       method: "POST",
       headers: { accept: "application/json", "content-type": "application/json" },
       body: JSON.stringify({ type: "API_KEY", username: options.apiKey, password: options.apiSecret }),
+      // The service never redirects: following one would re-send the secret past the HTTPS-origin check.
+      redirect: "error",
       signal: controller.signal,
     });
     text = await response.text().catch(() => "");
@@ -109,20 +111,30 @@ function parseObject(text: string): Record<string, unknown> {
 
 /** The auth service origin: HTTPS (plain HTTP only to this machine), no path, query or credentials. */
 function authOrigin(authBaseUrl: string): string {
-  let url: URL;
-  try {
-    url = new URL(authBaseUrl);
-  } catch {
-    throw new InvalidParamsError("`apiKey.authBaseUrl` must be an absolute URL.");
-  }
-  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
-    throw new InvalidParamsError("`apiKey.authBaseUrl` must use https (http is allowed for localhost only).");
-  }
-  if (url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+  const url = secureUrl(authBaseUrl, "`apiKey.authBaseUrl`");
+  if (url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     throw new InvalidParamsError("`apiKey.authBaseUrl` must be an origin, such as https://api.tao.com.");
   }
   return url.origin;
+}
+
+/**
+ * `value` as a URL that may carry a secret or a token: absolute, HTTPS (plain HTTP only to this machine) and with no
+ * credentials in it. `name` is the option, for the error message.
+ */
+export function secureUrl(value: string, name: string): URL {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new InvalidParamsError(`${name} must be an absolute URL.`);
+  }
+  const local = url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]";
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
+    throw new InvalidParamsError(`${name} must use https (http is allowed for localhost only).`);
+  }
+  if (url.username || url.password) throw new InvalidParamsError(`${name} must not contain credentials.`);
+  return url;
 }
 
 /** Client code that ships to users: a browser page or worker, React Native, or a browser-like test environment. */
