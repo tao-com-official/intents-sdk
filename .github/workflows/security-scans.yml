@@ -1,12 +1,22 @@
-# The Gitleaks, Semgrep and OSV scans, from the security-only public export of
-# tao-com-official/ci-workflows (tao-com-official/ci-workflows-public); this repo can't call the
-# private repo. The checks are `security-scans / gitleaks`, `security-scans / semgrep` and
-# `security-scans / osv`, the same names as the copied jobs this replaces.
+# The Gitleaks, Semgrep, OSV, funds-safety, dependencies and agent-files scans, from the security-only
+# public export of tao-com-official/ci-workflows (tao-com-official/ci-workflows-public); this repo
+# can't call the private repo. Keep the job id `security-scans`: the checks are
+# `security-scans / gitleaks`, `security-scans / semgrep`, `security-scans / osv`,
+# `security-scans / funds-safety`, `security-scans / dependencies` and `security-scans / agent-files`.
+#
+# funds-safety and dependencies read .github/funds-safety.json from the base branch. This repo has no
+# risk gate, so they block on their own (funds_safety_report_only stays false): a blocking finding
+# passes only on an approving review of the exact head commit by a listed approver.
 name: security-scans
 
 on:
   pull_request:
     branches: [main]
+  # On an approval (or a dismissal or change request) the security-scans-review job below re-runs this
+  # PR's pull_request run: funds-safety and dependencies accept blocking findings only on an approving
+  # review of the exact head commit.
+  pull_request_review:
+    types: [submitted, dismissed]
   merge_group:
     branches: [main]
   workflow_dispatch:
@@ -19,9 +29,44 @@ permissions:
 
 jobs:
   security-scans:
+    # Never on a review: a skipped run reports as `security-scans`, never as the required
+    # `security-scans / …` checks.
+    if: github.event_name != 'pull_request_review'
+    # Per PR (or merge-group / branch ref), newest run wins. Job-level, not workflow-level, so a
+    # review never joins the group and cancels a running push.
+    concurrency:
+      group: security-scans-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
     permissions:
       contents: read
       pull-requests: read # funds-safety and dependencies look up approving reviews
-    uses: tao-com-official/ci-workflows-public/.github/workflows/security-scans.yml@a09c80dc62270acc656f5963e6687a89f6e27d5e # ci-workflows-public main (export of security-scans-v0.2.0)
+      # Only the workflow's rerun-on-review job asks for it, and it never runs here; GitHub still
+      # rejects a called workflow whose jobs ask for more than its caller grants.
+      actions: write
+    uses: tao-com-official/ci-workflows-public/.github/workflows/security-scans.yml@81362e2afaaf54def01c11ed599b27f9865c4a4a # ci-workflows-public main (export of security-scans-v0.7.0)
+    with:
+      runs_on: ubuntu-24.04
+
+  # A review's own checks can't replace the PR run's failing ones (a review starts a new check suite),
+  # so this job runs no scan: its rerun-on-review job waits for the PR's pull_request run of this file
+  # for the reviewed head and re-runs the two jobs that read approvals (dependencies, funds-safety),
+  # and the new attempts replace their results. Its checks are `security-scans-review / …`, never the
+  # required names. Only on a review that can change the verdict: an approval, changes requested
+  # (which withdraws that reviewer's approval) or a dismissal.
+  security-scans-review:
+    if: >-
+      github.event_name == 'pull_request_review'
+      && (github.event.action == 'dismissed' || github.event.review.state != 'commented')
+    # Its own group, so it never cancels a running PR run (nor that run's re-run cancels it). A newer
+    # review on the same PR replaces a waiting one.
+    concurrency:
+      group: security-scans-review-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    # The skipped scan jobs still ask for contents: read; GitHub won't start the run without it.
+    permissions:
+      contents: read
+      actions: write # re-run the PR's security-scans run
+      pull-requests: read # the PR's current head
+    uses: tao-com-official/ci-workflows-public/.github/workflows/security-scans.yml@81362e2afaaf54def01c11ed599b27f9865c4a4a # ci-workflows-public main (export of security-scans-v0.7.0)
     with:
       runs_on: ubuntu-24.04
