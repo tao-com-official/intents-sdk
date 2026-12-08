@@ -37,7 +37,7 @@ export function createApiKeyTokenSource(
   if (!options.apiKey || !options.apiSecret) throw new InvalidParamsError("`apiKey.apiKey` and `apiKey.apiSecret` are required.");
   if (isBrowser()) {
     throw new InvalidParamsError(
-      "`apiKey` works on a server only: in a browser the API secret is visible to your users. Get the token from your own backend and pass it as `auth`.",
+      "`apiKey` works on a server only: in a browser the API secret is visible to your users. Keep the key and its token on your backend, and send the browser's quote requests through it (`quoterUrl`).",
     );
   }
   const base = authOrigin(options.authBaseUrl ?? DEFAULT_AUTH_BASE_URL);

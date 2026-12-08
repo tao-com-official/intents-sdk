@@ -97,6 +97,8 @@ describe("createApiKeyTokenSource", () => {
     scope.document = {};
     try {
       expect(() => createApiKeyTokenSource(KEY, fetch, now)).toThrow("server only");
+      // The message must not steer people to hand the key's token to the browser.
+      expect(() => createApiKeyTokenSource(KEY, fetch, now)).toThrow("send the browser's quote requests through it");
     } finally {
       delete scope.window;
       delete scope.document;

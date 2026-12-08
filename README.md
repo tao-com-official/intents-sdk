@@ -109,15 +109,24 @@ revoked key throws `ApiKeyAuthError` (`API_KEY_AUTH_FAILED`). With `apiKey` or `
 the token is never sent in clear text.
 
 `apiKey` works on a server only: in a browser the secret would be visible to your users, so the SDK refuses to start
-with it there (a browser page or worker, or React Native). A browser app gets the token from its own backend and
-passes `auth`, a function the SDK calls before every quote request with the request's `AbortSignal`:
+with it there (a browser page or worker, or React Native). Don't hand the key's access token to a browser either: the
+same token also works on TAO.com's order service, where it can read every order your key registered. A browser app
+sends its quote requests through its own backend instead, which adds the token and forwards them to the Quoter:
 
 ```ts
-const intents = new TaoIntents({
-  auth: (signal) => fetch("/api/tao-token", { signal }).then((r) => r.text()),
-  partnerId: "<your partner ID>",
+// In the browser: no key and no token, just your backend's route.
+const intents = new TaoIntents({ quoterUrl: "/api/tao-quotes", partnerId: "<your partner ID>" });
+
+// On your backend, POST /api/tao-quotes: forward the body as is, with your key's token.
+const quote = await fetch("https://www.tao.com/api/v1/intents/quotes", {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: `Bearer ${keyToken}` }, // from POST /auth with your key
+  body: requestBody,
 });
 ```
+
+`auth` takes a token you manage yourself (a string, or a function the SDK calls before every quote request with the
+request's `AbortSignal`). Pass it only in code that stays on your servers.
 
 ### Cancelling
 

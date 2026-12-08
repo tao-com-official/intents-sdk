@@ -100,7 +100,8 @@ export interface TaoIntentsOptions {
   partnerId?: string;
   /**
    * An access token you obtained yourself, sent to the Quoter as `Authorization: Bearer` (a function is called
-   * per request). Use `apiKey` instead unless you manage tokens elsewhere; do not pass both.
+   * per request). Use `apiKey` instead unless you manage tokens elsewhere; do not pass both. Server-side only: the
+   * token also works on the order service, so a browser app sends its quotes through its backend (`quoterUrl`).
    */
   auth?: QuoterAuth;
   /**
