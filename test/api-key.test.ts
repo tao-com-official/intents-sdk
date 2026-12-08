@@ -33,6 +33,7 @@ describe("createApiKeyTokenSource", () => {
   it.each([
     ["a 200 without access_token", () => jsonResponse({ expires_in: 1800 })],
     ["a 200 without expires_in", () => jsonResponse({ access_token: "t" })],
+    ["a 200 with an empty access_token", () => jsonResponse({ access_token: "", expires_in: 1800 })],
     ["a non-JSON body", () => new Response("<html>bad gateway</html>", { status: 200 })],
   ])("refuses %s", async (_case, reply) => {
     const source = createApiKeyTokenSource(KEY, (async () => reply()) as never, now);

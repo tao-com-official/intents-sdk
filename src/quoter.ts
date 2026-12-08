@@ -1,5 +1,6 @@
 import type { Address } from "viem";
 import { abortable } from "./abort";
+import { LOGIN_TIMEOUT_MS } from "./api-key";
 import { AbortedError, InvalidParamsError, QuoterError, type QuoterFailure } from "./errors";
 import type { QuoterRoute } from "./swap";
 import type { QuoterFees } from "./types";
@@ -148,7 +149,7 @@ async function attemptQuote(
     body = undefined;
   }
 
-  if (!res.ok) throw toQuoterError(res.status, body, text);
+  if (!res.ok) throw toQuoterError(res.status, body, text, authorization?.slice("Bearer ".length));
 
   if (!isQuoterResponse(body)) {
     throw new QuoterError({
@@ -169,14 +170,28 @@ async function bearer(auth: QuoterClientOptions["auth"], signal: AbortSignal | u
   return `Bearer ${token}`;
 }
 
-function toQuoterError(status: number, body: unknown, text: string): QuoterError {
+/**
+ * The worst case for one `requestQuote` that ends in a reply: every attempt timing out, the waits between them, the one
+ * extra attempt after a 401, and a fresh login before the first attempt and the extra one.
+ */
+export function requestQuoteDeadlineMs(opts: Pick<QuoterClientOptions, "timeoutMs" | "retries">): number {
+  const attempts = opts.retries + 2;
+  const waits = (RETRY_DELAY_MS * opts.retries * (opts.retries + 1)) / 2;
+  return attempts * opts.timeoutMs + waits + 2 * LOGIN_TIMEOUT_MS;
+}
+
+/** `token` is the bearer sent, if any: reply text that repeats it is dropped, since a proxy may echo the request. */
+function toQuoterError(status: number, body: unknown, text: string, token?: string): QuoterError {
   const b = (body && typeof body === "object" ? body : {}) as {
     error?: string;
     message?: string | string[];
     failures?: QuoterFailure[];
   };
-  const apiError = typeof b.error === "string" ? b.error : undefined;
-  const detail = Array.isArray(b.message) ? b.message.join(", ") : b.message;
+  const echoes = (value: unknown) => token !== undefined && value !== undefined && JSON.stringify(value).includes(token);
+  const apiError = typeof b.error === "string" && !echoes(b.error) ? b.error : undefined;
+  const rawDetail = Array.isArray(b.message) ? b.message.join(", ") : b.message;
+  const detail = echoes(rawDetail) ? undefined : rawDetail;
+  const failures = echoes(b.failures) ? undefined : b.failures;
 
   let message: string;
   if (apiError === "ALL_SOLVERS_FAILED") {
@@ -184,12 +199,12 @@ function toQuoterError(status: number, body: unknown, text: string): QuoterError
       status === 504
         ? "The quote request timed out. Please retry."
         : status === 422
-          ? `The quote request was rejected${firstCode(b.failures)}.`
+          ? `The quote request was rejected${firstCode(failures)}.`
           : "No quote is available for this route and amount. Check the tokens, try a different amount, or retry later.";
   } else if (apiError && MESSAGES[apiError]) {
     message = MESSAGES[apiError]!;
   } else if (status === 401) {
-    // A fixed message: a proxy in front of the Quoter could echo the request, bearer token included.
+    // A fixed message: the reply to a refused token has nothing the caller needs.
     message = "The quote service refused the token (401 Unauthorized): it's invalid, expired or revoked.";
   } else if (status === 403) {
     message =
@@ -211,7 +226,7 @@ function toQuoterError(status: number, body: unknown, text: string): QuoterError
     status,
     apiError,
     message,
-    failures: b.failures,
+    failures,
     retryable,
   });
 }

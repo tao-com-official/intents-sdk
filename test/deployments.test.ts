@@ -2,6 +2,7 @@ import { decodeAbiParameters, encodeAbiParameters, zeroAddress, type Address } f
 import { describe, expect, it, vi } from "vitest";
 import { KNOWN_SETTLERS, TaoIntents, TYPEHASH_16AE, TYPEHASH_9737, type TaoIntentsOptions } from "../src";
 import { inputOrderDataParams, inputOrderData9737Params } from "../src/abi";
+import { requestQuoteDeadlineMs } from "../src/quoter";
 import { ETH_INTENTS, jsonResponse, mockPublicClient, mockWalletClient, NOW, openLog, quoterBody, USER } from "./helpers";
 
 /** Ethereum's `TYPEHASH_9737` settler, the built-in default. */
@@ -113,7 +114,14 @@ describe("settler migration", () => {
       publicClients: { 1: mockPublicClient().client as never, 964: mockPublicClient().client as never },
       now: () => NOW,
     });
-    await expect(sdk.getQuote(QUOTE)).resolves.toBeDefined();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = sdk.getQuote(QUOTE);
+      await vi.advanceTimersByTimeAsync(requestQuoteDeadlineMs({ timeoutMs: 20, retries: 0 }));
+      await expect(pending).resolves.toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
     expect(lookupCalls).toHaveLength(0);
     expect(auth).toHaveBeenCalledTimes(2);
   });

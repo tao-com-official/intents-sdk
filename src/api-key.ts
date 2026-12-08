@@ -23,7 +23,7 @@ export interface ApiKeyTokenSource {
 }
 
 const EXPIRY_BUFFER_MS = 30_000;
-const LOGIN_TIMEOUT_MS = 15_000;
+export const LOGIN_TIMEOUT_MS = 15_000;
 
 /**
  * A cached access token for the key (`POST /auth` with the key and secret). `nowMs` is the client's clock in
@@ -94,7 +94,7 @@ async function login(
     clearTimeout(timer);
   }
   const body = parseObject(text);
-  if (!response.ok || typeof body.access_token !== "string" || typeof body.expires_in !== "number") {
+  if (!response.ok || typeof body.access_token !== "string" || body.access_token === "" || typeof body.expires_in !== "number") {
     // Only the status: the reply's text could echo what was sent, the key and secret included.
     throw new ApiKeyAuthError(`POST /auth was refused (HTTP ${response.status}).`, { status: response.status });
   }

@@ -67,7 +67,7 @@ import { SettlerRegistry, type SettlerChain } from "./deployments";
 import { buildOrder, buildOrder9737, encodeTransferTao, type OrderSwap } from "./order-data";
 import { Order, type OrderContext, type OrderRef } from "./order";
 import { encodeSs58, parseSubstrateAddress } from "./substrate";
-import { requestQuote, type QuoterAuth, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
+import { requestQuote, requestQuoteDeadlineMs, type QuoterAuth, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
 import { createApiKeyTokenSource, secureUrl, type ApiKeyOptions } from "./api-key";
 import type { SubstrateBatchResult, SubstrateCall, SubstrateSigner } from "./substrate-signer";
 import { applySlippage, resolveSwapEstimate, usdToUsdc, type SwapEstimate } from "./swap";
@@ -1383,10 +1383,11 @@ export class TaoIntents {
   async #lookupSettler(chain: ChainConfig): Promise<Address | undefined> {
     const other = Object.values(this.#chains).find((c) => c.id !== chain.id && DEFAULT_CHAINS[c.id]);
     if (!other) return undefined;
-    // No caller signal here, and a slow `auth` runs before the Quoter's own timeout starts: bound the whole lookup so
-    // a hung token callback can't leave this chain's lookup pending forever. A timeout falls back to the configured settler.
+    // No caller signal here, and a custom `auth` runs before the Quoter's own timeout starts: bound the whole lookup
+    // by the slowest request that still gets a reply, so a hung token callback can't leave this chain's lookup pending
+    // forever. A timeout falls back to the configured settler.
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.#quoter.timeoutMs * (this.#quoter.retries + 2));
+    const timer = setTimeout(() => controller.abort(), requestQuoteDeadlineMs(this.#quoter));
     try {
       const response = await requestQuote(
         {

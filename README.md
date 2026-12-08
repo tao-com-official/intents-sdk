@@ -118,7 +118,8 @@ sends its quote requests through its own backend instead, which adds the token a
 const intents = new TaoIntents({ quoterUrl: "/api/tao-quotes", partnerId: "<your partner ID>" });
 
 // On your backend, POST /api/tao-quotes: forward the body as is, with your key's token.
-const quote = await fetch("https://www.tao.com/api/v1/intents/quotes", {
+import { DEFAULT_QUOTER_URL } from "@tao.com/intents-sdk";
+const quote = await fetch(DEFAULT_QUOTER_URL, {
   method: "POST",
   headers: { "content-type": "application/json", authorization: `Bearer ${await keyToken()}` },
   body: requestBody,
@@ -129,7 +130,8 @@ Your backend gets `keyToken()` from the auth service (`https://api.dev.tao.com` 
 shortly before it expires:
 
 ```ts
-const res = await fetch("https://api.tao.com/auth", {
+import { DEFAULT_AUTH_BASE_URL } from "@tao.com/intents-sdk";
+const res = await fetch(`${DEFAULT_AUTH_BASE_URL}/auth`, {
   method: "POST",
   headers: { "content-type": "application/json" },
   body: JSON.stringify({ type: "API_KEY", username: process.env.TAO_API_KEY, password: process.env.TAO_API_SECRET }),
@@ -138,8 +140,9 @@ const res = await fetch("https://api.tao.com/auth", {
 const { access_token, expires_in } = await res.json(); // 401: wrong or revoked key. expires_in is in seconds.
 ```
 
-`auth` takes a token you manage yourself (a string, or a function the SDK calls before every quote request with the
-request's `AbortSignal`). Pass it only in code that stays on your servers.
+`auth` (type `QuoterAuth`) takes a token you manage yourself: a string, or a function the SDK calls before every quote
+request with the request's `AbortSignal`. Pass it only in code that stays on your servers. `apiKey` takes an
+`ApiKeyOptions`.
 
 ### Cancelling
 

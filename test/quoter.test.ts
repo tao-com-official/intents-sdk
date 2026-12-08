@@ -102,6 +102,20 @@ describe("requestQuote", () => {
     expect(authorized.message).not.toContain("secret-token");
   });
 
+  it.each([400, 500, 502])("drops reply text that echoes the token on %i", async (status) => {
+    const echo = "Bearer secret-token";
+    const f = vi.fn(async () => jsonResponse({ error: `E ${echo}`, message: `bad ${echo}`, failures: [{ code: echo }] }, status));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err).toBeInstanceOf(QuoterError);
+    expect(JSON.stringify({ ...err, message: err.message })).not.toContain("secret-token");
+  });
+
+  it("keeps the reply's validation message when it doesn't echo the token", async () => {
+    const f = vi.fn(async () => jsonResponse({ message: "inputAmount must be positive" }, 400));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err.message).toBe("Invalid quote request: inputAmount must be positive");
+  });
+
   it("uses a fixed message on 401, whatever the reply says", async () => {
     const f = vi.fn(async () => jsonResponse({ message: "bad token Bearer secret-token" }, 401));
     const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
