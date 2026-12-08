@@ -96,6 +96,28 @@ describe("settler migration", () => {
     expect(decodeAbiParameters(inputOrderData9737Params, sent.orderData)[0].refundTo).toBe(USER);
   });
 
+  it("gives up on a lookup whose auth function hangs and uses the built-in settler", async () => {
+    const lookupCalls: unknown[] = [];
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (body.userAddress === undefined) lookupCalls.push(body);
+      return jsonResponse(quoterBody());
+    });
+    // The first token request (the lookup's) never settles; later ones do.
+    const auth = vi.fn().mockReturnValueOnce(new Promise<string>(() => {})).mockResolvedValue("token");
+    const sdk = new TaoIntents({
+      fetch: fetchMock as never,
+      auth,
+      quoterTimeoutMs: 20,
+      quoterRetries: 0,
+      publicClients: { 1: mockPublicClient().client as never, 964: mockPublicClient().client as never },
+      now: () => NOW,
+    });
+    await expect(sdk.getQuote(QUOTE)).resolves.toBeDefined();
+    expect(lookupCalls).toHaveLength(0);
+    expect(auth).toHaveBeenCalledTimes(2);
+  });
+
   it("refuses a settler it doesn't know", async () => {
     const { sdk } = setup({ lookup: spender(REFUND_TO) });
     await expect(sdk.getQuote(QUOTE)).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });

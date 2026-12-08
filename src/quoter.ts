@@ -101,6 +101,8 @@ async function attemptQuote(
   const headers: Record<string, string> = { "Content-Type": "application/json" };
   const authorization = await bearer(opts.auth, signal);
   if (authorization !== undefined) headers.Authorization = authorization;
+  // No `cause` when a token was sent: a fetch error from a custom fetch or proxy can echo the request, header included.
+  const errorCause = (cause: unknown) => (authorization === undefined ? cause : undefined);
   const controller = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -121,7 +123,7 @@ async function attemptQuote(
   } catch (cause) {
     if (signal?.aborted) throw new AbortedError();
     if (timedOut) {
-      throw new QuoterError({ status: 0, message: "The quote request timed out. Please retry.", retryable: true, cause });
+      throw new QuoterError({ status: 0, message: "The quote request timed out. Please retry.", retryable: true, cause: errorCause(cause) });
     }
     // A browser reports CORS rejections and blocked origins as the same opaque network error as being
     // offline, so we can't tell them apart. Say so instead of blaming the user's connection only.
@@ -131,7 +133,7 @@ async function attemptQuote(
       message:
         "Couldn't reach the quote service. This is either a network problem or the service is blocking requests from this site's origin (CORS / allow-list).",
       retryable: true,
-      cause,
+      cause: errorCause(cause),
     });
   } finally {
     clearTimeout(timer);
@@ -186,6 +188,9 @@ function toQuoterError(status: number, body: unknown, text: string): QuoterError
           : "No quote is available for this route and amount. Check the tokens, try a different amount, or retry later.";
   } else if (apiError && MESSAGES[apiError]) {
     message = MESSAGES[apiError]!;
+  } else if (status === 401) {
+    // A fixed message: a proxy in front of the Quoter could echo the request, bearer token included.
+    message = "The quote service refused the token (401 Unauthorized): it's invalid, expired or revoked.";
   } else if (status === 403) {
     message =
       "The quote service refused this request (403 Forbidden). This site's origin or network is likely blocked.";

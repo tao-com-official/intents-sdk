@@ -91,6 +91,24 @@ describe("requestQuote", () => {
     expect(err.message).toContain("blocking");
   });
 
+  it("keeps a network error's cause only when no token was sent", async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) => { throw new TypeError(`fetch failed: ${JSON.stringify(init.headers)}`); });
+    const anonymous = await requestQuote(request, opts(f as never)).catch((e) => e);
+    expect(anonymous.cause).toBeInstanceOf(TypeError);
+    const authorized = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(authorized).toMatchObject({ status: 0, code: "QUOTER_UNREACHABLE" });
+    expect(authorized.cause).toBeUndefined();
+    expect(JSON.stringify(authorized)).not.toContain("secret-token");
+    expect(authorized.message).not.toContain("secret-token");
+  });
+
+  it("uses a fixed message on 401, whatever the reply says", async () => {
+    const f = vi.fn(async () => jsonResponse({ message: "bad token Bearer secret-token" }, 401));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err).toMatchObject({ status: 401, retryable: false });
+    expect(err.message).toBe("The quote service refused the token (401 Unauthorized): it's invalid, expired or revoked.");
+  });
+
   it("reports timeouts separately from blocked origins", async () => {
     const f = vi.fn((_u: string, init: RequestInit) => new Promise<Response>((_, rej) => init.signal!.addEventListener("abort", () => rej(new Error("aborted")))));
     const err = await requestQuote(request, { ...opts(f as never), timeoutMs: 10 }).catch((e) => e);

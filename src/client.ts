@@ -1383,17 +1383,26 @@ export class TaoIntents {
   async #lookupSettler(chain: ChainConfig): Promise<Address | undefined> {
     const other = Object.values(this.#chains).find((c) => c.id !== chain.id && DEFAULT_CHAINS[c.id]);
     if (!other) return undefined;
-    const response = await requestQuote(
-      {
-        originChainId: String(chain.id),
-        destinationChainId: String(other.id),
-        inputTokenAddress: chain.usdc,
-        outputTokenAddress: other.usdc,
-        inputAmount: SETTLER_LOOKUP_USDC,
-      },
-      this.#quoter,
-    );
-    return settlerOf(response);
+    // No caller signal here, and a slow `auth` runs before the Quoter's own timeout starts: bound the whole lookup so
+    // a hung token callback can't leave this chain's lookup pending forever. A timeout falls back to the configured settler.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.#quoter.timeoutMs * (this.#quoter.retries + 2));
+    try {
+      const response = await requestQuote(
+        {
+          originChainId: String(chain.id),
+          destinationChainId: String(other.id),
+          inputTokenAddress: chain.usdc,
+          outputTokenAddress: other.usdc,
+          inputAmount: SETTLER_LOOKUP_USDC,
+        },
+        this.#quoter,
+        controller.signal,
+      );
+      return settlerOf(response);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   #readProtocolFee(origin: ChainConfig): Promise<number> {
