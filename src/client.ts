@@ -296,6 +296,28 @@ function assertSlippageBps(value: number, name: string): void {
 }
 
 /**
+ * The Quoter client: URL, fetch, timeouts and, with `apiKey` or `auth`, the bearer token (sent only to an HTTPS
+ * `quoterUrl`). `nowMs` is the client's clock, for the token's expiry.
+ */
+function quoterClientOptions(options: TaoIntentsOptions, nowMs: () => number): QuoterClientOptions {
+  if (options.apiKey !== undefined && options.auth !== undefined) {
+    throw new InvalidParamsError("Pass either `apiKey` or `auth`, not both.");
+  }
+  const fetchFn: typeof fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
+  let auth: Pick<QuoterClientOptions, "auth" | "onUnauthorized"> = {};
+  if (options.apiKey !== undefined) {
+    const tokens = createApiKeyTokenSource(options.apiKey, fetchFn, nowMs);
+    auth = { auth: (signal) => tokens.getToken(signal), onUnauthorized: () => tokens.invalidate() };
+  } else if (options.auth !== undefined) {
+    auth = { auth: options.auth };
+  }
+  const url = options.quoterUrl ?? DEFAULT_QUOTER_URL;
+  // A token only goes to the Quoter over HTTPS.
+  if (auth.auth !== undefined) secureUrl(url, "`quoterUrl`");
+  return { url, fetch: fetchFn, timeoutMs: options.quoterTimeoutMs ?? 15_000, retries: options.quoterRetries ?? 1, ...auth };
+}
+
+/**
  * Entry point of the SDK. Create one instance and reuse it.
  *
  * ```ts
@@ -323,26 +345,8 @@ export class TaoIntents {
 
   constructor(options: TaoIntentsOptions = {}) {
     this.#chains = buildChains(options.chains, options.rpcUrls);
-    if (options.apiKey !== undefined && options.auth !== undefined) {
-      throw new InvalidParamsError("Pass either `apiKey` or `auth`, not both.");
-    }
-    const fetchFn: typeof fetch = options.fetch ?? ((...args) => globalThis.fetch(...args));
     const nowSeconds = options.now ?? (() => Math.floor(Date.now() / 1000));
-    const tokens =
-      options.apiKey !== undefined ? createApiKeyTokenSource(options.apiKey, fetchFn, () => nowSeconds() * 1000) : undefined;
-    let quoterAuth: Pick<QuoterClientOptions, "auth" | "onUnauthorized"> = {};
-    if (tokens !== undefined) quoterAuth = { auth: (signal) => tokens.getToken(signal), onUnauthorized: () => tokens.invalidate() };
-    else if (options.auth !== undefined) quoterAuth = { auth: options.auth };
-    const quoterUrl = options.quoterUrl ?? DEFAULT_QUOTER_URL;
-    // A token only goes to the Quoter over HTTPS.
-    if (quoterAuth.auth !== undefined) secureUrl(quoterUrl, "`quoterUrl`");
-    this.#quoter = {
-      url: quoterUrl,
-      fetch: fetchFn,
-      timeoutMs: options.quoterTimeoutMs ?? 15_000,
-      retries: options.quoterRetries ?? 1,
-      ...quoterAuth,
-    };
+    this.#quoter = quoterClientOptions(options, () => nowSeconds() * 1000);
     if (options.partnerId !== undefined) buildAttributionSuffix(options.partnerId); // validates it up front
     this.#defaultPartnerId = options.partnerId;
     const pinned = Object.entries(options.chains ?? {}).filter(([, o]) => o.intents !== undefined).map(([id]) => Number(id));
