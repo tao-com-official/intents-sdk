@@ -23,6 +23,34 @@ describe("requestQuote", () => {
     expect(JSON.parse(init.body as string)).toEqual(request);
   });
 
+  it("sends no Authorization header without auth", async () => {
+    const f = vi.fn(async () => jsonResponse(quoterBody()));
+    await requestQuote(request, opts(f as never));
+    const [, init] = f.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.headers).toEqual({ "Content-Type": "application/json" });
+  });
+
+  it("sends the auth token as a bearer, reading a function on every request", async () => {
+    const f = vi.fn(async () => jsonResponse(quoterBody()));
+    let n = 0;
+    const auth = vi.fn(async () => `token-${++n}`);
+    await requestQuote(request, { ...opts(f as never), auth });
+    await requestQuote(request, { ...opts(f as never), auth });
+    await requestQuote(request, { ...opts(f as never), auth: "static" });
+    const headers = f.mock.calls.map((c) => (c as unknown as [string, RequestInit])[1].headers);
+    expect(headers).toEqual([
+      { "Content-Type": "application/json", Authorization: "Bearer token-1" },
+      { "Content-Type": "application/json", Authorization: "Bearer token-2" },
+      { "Content-Type": "application/json", Authorization: "Bearer static" },
+    ]);
+  });
+
+  it("refuses an empty token instead of sending no Authorization", async () => {
+    const f = vi.fn(async () => jsonResponse(quoterBody()));
+    await expect(requestQuote(request, { ...opts(f as never), auth: async () => "" })).rejects.toMatchObject({ code: "INVALID_PARAMS" });
+    expect(f).not.toHaveBeenCalled();
+  });
+
   it("maps API errors to QuoterError with useful fields", async () => {
     const f = vi.fn(async () => jsonResponse({ error: "SETTLER_PAUSED" }, 503));
     const err = await requestQuote(request, opts(f as never)).catch((e) => e);
@@ -61,6 +89,38 @@ describe("requestQuote", () => {
     const err = await requestQuote(request, opts(f as never)).catch((e) => e);
     expect(err).toMatchObject({ status: 0, retryable: true, code: "QUOTER_UNREACHABLE", blocked: true });
     expect(err.message).toContain("blocking");
+  });
+
+  it("keeps a network error's cause only when no token was sent", async () => {
+    const f = vi.fn(async (_u: string, init: RequestInit) => { throw new TypeError(`fetch failed: ${JSON.stringify(init.headers)}`); });
+    const anonymous = await requestQuote(request, opts(f as never)).catch((e) => e);
+    expect(anonymous.cause).toBeInstanceOf(TypeError);
+    const authorized = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(authorized).toMatchObject({ status: 0, code: "QUOTER_UNREACHABLE" });
+    expect(authorized.cause).toBeUndefined();
+    expect(JSON.stringify(authorized)).not.toContain("secret-token");
+    expect(authorized.message).not.toContain("secret-token");
+  });
+
+  it.each([400, 500, 502])("drops reply text that echoes the token on %i", async (status) => {
+    const echo = "Bearer secret-token";
+    const f = vi.fn(async () => jsonResponse({ error: `E ${echo}`, message: `bad ${echo}`, failures: [{ code: echo }] }, status));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err).toBeInstanceOf(QuoterError);
+    expect(JSON.stringify({ ...err, message: err.message })).not.toContain("secret-token");
+  });
+
+  it("keeps the reply's validation message when it doesn't echo the token", async () => {
+    const f = vi.fn(async () => jsonResponse({ message: "inputAmount must be positive" }, 400));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err.message).toBe("Invalid quote request: inputAmount must be positive");
+  });
+
+  it("uses a fixed message on 401, whatever the reply says", async () => {
+    const f = vi.fn(async () => jsonResponse({ message: "bad token Bearer secret-token" }, 401));
+    const err = await requestQuote(request, { ...opts(f as never), auth: "secret-token" }).catch((e) => e);
+    expect(err).toMatchObject({ status: 401, retryable: false });
+    expect(err.message).toBe("The quote service refused the token (401 Unauthorized): it's invalid, expired or revoked.");
   });
 
   it("reports timeouts separately from blocked origins", async () => {

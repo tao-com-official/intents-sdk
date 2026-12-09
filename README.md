@@ -74,12 +74,75 @@ await intents.execute({
 Pass a single code and the SDK appends an [ERC-8021](https://eip.tools/eip/8021) (schema 0) suffix to the `open`
 transaction's calldata, so the order can be attributed to your app. Works on `execute` and `open`.
 
+Use your **partner ID** from the TAO.com partner dashboard. Set it once on the client (below) or per call; a
+call's own `partnerId` overrides the client's.
+
 ```ts
-await intents.execute({ ..., partnerId: "my-app" });
+await intents.execute({ ..., partnerId: process.env.TAO_PARTNER_ID });
 ```
 
 The code must be printable ASCII with no spaces or commas (max 100 chars), otherwise `InvalidParamsError`
 is thrown before anything is signed. `buildAttributionSuffix(code)` is exported if you need the raw suffix.
+
+### API key and partner ID
+
+If you build an app on TAO.com, create an API key and get your partner ID in the TAO.com partner dashboard. The
+Quoter will require the key: the SDK authenticates every quote request with it. The partner ID is what attributes your
+intents to you: every intent you open carries it as the ERC-8021 suffix above.
+
+On a server:
+
+```ts
+const intents = new TaoIntents({
+  apiKey: {
+    apiKey: process.env.TAO_API_KEY!,
+    apiSecret: process.env.TAO_API_SECRET!,
+    // authBaseUrl: "https://api.dev.tao.com",   // testnet; must be HTTPS. Default: DEFAULT_AUTH_BASE_URL (https://api.tao.com)
+  },
+  partnerId: process.env.TAO_PARTNER_ID,
+});
+```
+
+The SDK logs in at `POST /auth`, keeps the token until 30 s before it expires, and shares one login between concurrent
+quotes. If the Quoter refuses the token (a revoked or rotated key), it logs in again and retries once. A wrong or
+revoked key throws `ApiKeyAuthError` (`API_KEY_AUTH_FAILED`). With `apiKey` or `auth`, `quoterUrl` must use HTTPS, so
+the token is never sent in clear text.
+
+`apiKey` works on a server only: in a browser the secret would be visible to your users, so the SDK refuses to start
+with it there (a browser page or worker, or React Native). Don't hand the key's access token to a browser either: the
+same token also works on TAO.com's order service, where it can read every order your key registered. A browser app
+sends its quote requests through its own backend instead, which adds the token and forwards them to the Quoter:
+
+```ts
+// In the browser: no key and no token, just your backend's route.
+const intents = new TaoIntents({ quoterUrl: "/api/tao-quotes", partnerId: "<your partner ID>" });
+
+// On your backend, POST /api/tao-quotes: forward the body as is, with your key's token.
+import { DEFAULT_QUOTER_URL } from "@tao.com/intents-sdk";
+const quote = await fetch(DEFAULT_QUOTER_URL, {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: `Bearer ${await keyToken()}` },
+  body: requestBody,
+});
+```
+
+Your backend gets `keyToken()` from the auth service (`https://api.dev.tao.com` on testnet) and caches it until
+shortly before it expires:
+
+```ts
+import { DEFAULT_AUTH_BASE_URL } from "@tao.com/intents-sdk";
+const res = await fetch(`${DEFAULT_AUTH_BASE_URL}/auth`, {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: JSON.stringify({ type: "API_KEY", username: process.env.TAO_API_KEY, password: process.env.TAO_API_SECRET }),
+  redirect: "error",
+});
+const { access_token, expires_in } = await res.json(); // 401: wrong or revoked key. expires_in is in seconds.
+```
+
+`auth` (type `QuoterAuth`) takes a token you manage yourself: a string, or a function the SDK calls before every quote
+request with the request's `AbortSignal`. Pass it only in code that stays on your servers. `apiKey` takes an
+`ApiKeyOptions`.
 
 ### Cancelling
 

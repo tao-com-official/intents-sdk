@@ -2,6 +2,7 @@ import { decodeAbiParameters, encodeAbiParameters, zeroAddress, type Address } f
 import { describe, expect, it, vi } from "vitest";
 import { KNOWN_SETTLERS, TaoIntents, TYPEHASH_16AE, TYPEHASH_9737, type TaoIntentsOptions } from "../src";
 import { inputOrderDataParams, inputOrderData9737Params } from "../src/abi";
+import { requestQuoteDeadlineMs } from "../src/quoter";
 import { ETH_INTENTS, jsonResponse, mockPublicClient, mockWalletClient, NOW, openLog, quoterBody, USER } from "./helpers";
 
 /** Ethereum's `TYPEHASH_9737` settler, the built-in default. */
@@ -94,6 +95,35 @@ describe("settler migration", () => {
     const sent = sentOrder(wallet);
     expect(sent.address).toBe(ETH_INTENTS);
     expect(decodeAbiParameters(inputOrderData9737Params, sent.orderData)[0].refundTo).toBe(USER);
+  });
+
+  it("gives up on a lookup whose auth function hangs and uses the built-in settler", async () => {
+    const lookupCalls: unknown[] = [];
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(init.body as string);
+      if (body.userAddress === undefined) lookupCalls.push(body);
+      return jsonResponse(quoterBody());
+    });
+    // The first token request (the lookup's) never settles; later ones do.
+    const auth = vi.fn().mockReturnValueOnce(new Promise<string>(() => {})).mockResolvedValue("token");
+    const sdk = new TaoIntents({
+      fetch: fetchMock as never,
+      auth,
+      quoterTimeoutMs: 20,
+      quoterRetries: 0,
+      publicClients: { 1: mockPublicClient().client as never, 964: mockPublicClient().client as never },
+      now: () => NOW,
+    });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      const pending = sdk.getQuote(QUOTE);
+      await vi.advanceTimersByTimeAsync(requestQuoteDeadlineMs({ timeoutMs: 20, retries: 0 }));
+      await expect(pending).resolves.toBeDefined();
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(lookupCalls).toHaveLength(0);
+    expect(auth).toHaveBeenCalledTimes(2);
   });
 
   it("refuses a settler it doesn't know", async () => {
