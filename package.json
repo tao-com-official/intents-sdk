@@ -40,8 +40,12 @@
     "vitest": "^3.2.6"
   },
   "overrides": {
-    "vite": "6.4.4",
-    "source-map-js": "1.2.2",
-    "tinypool": "2.1.2"
+    "viem": {
+      "ws": "8.23.0"
+    },
+    "vitest": {
+      "vite": "6.4.6",
+      "tinypool": "2.1.2"
+    }
   }
 }
