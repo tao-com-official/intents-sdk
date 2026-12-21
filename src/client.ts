@@ -65,7 +65,7 @@ import {
 } from "./evm-call";
 import { normalizeError } from "./normalize";
 import { SettlerRegistry, type SettlerChain } from "./deployments";
-import { buildOrder, buildOrder9737, buildOrderV2, encodeTransferTao, type OrderSwap } from "./order-data";
+import { buildOrder, buildOrder9737, buildOrderV2, encodeTransferTao, type BuildOrderInput, type OrderSwap } from "./order-data";
 import { Order, type OrderContext, type OrderRef } from "./order";
 import { encodeSs58, parseSubstrateAddress } from "./substrate";
 import { requestQuote, requestQuoteDeadlineMs, type QuoterAuth, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
@@ -716,6 +716,7 @@ export class TaoIntents {
       onProgress,
     });
     // Both checks run before any approval, so a user is never charged gas to approve an order that can't go through.
+    assertV2SubtensorData(origin, quote);
     await this.#assertStake(origin, quote, signal);
     const swap = await this.#planSwap({ origin, destination, quote, slippageBps: swapSlippageBps, signal, onProgress });
 
@@ -846,6 +847,7 @@ export class TaoIntents {
     let quote = await freshQuote();
     // Settle everything that can fail for a reason of the order itself (no stake to unstake, a swap with no
     // liquidity) before paying for an approval. `open` prices the swap again right before it signs.
+    assertV2SubtensorData(origin, quote);
     await this.#assertStake(origin, quote, signal);
     await this.#planSwap({ origin, destination, quote, slippageBps: swapSlippageBps, signal });
     let approvalTxHash: Hash | undefined;
@@ -1178,13 +1180,7 @@ export class TaoIntents {
       orderDataType,
     };
     const refundTo = refundAddress(origin, quote);
-    if (origin.orderTypehash === TYPEHASH_V2 && fields.subtensorData) assertV2SubtensorData(origin, fields.subtensorData);
-    const order =
-      origin.orderTypehash === TYPEHASH_V2
-        ? buildOrderV2({ ...fields, refundTo: refundTo ?? user })
-        : origin.orderTypehash === TYPEHASH_9737
-          ? buildOrder9737({ ...fields, refundTo: refundTo ?? user })
-          : buildOrder(fields);
+    const order = buildOrderFor(origin, fields, refundTo ?? user);
     // A native input is the transaction's value: the settler wraps it before swapping.
     const value = as?.nativeProceedsWei ?? (quote.inputKind === "native" ? quote.inputAmount : 0n);
     return { order, value, fillDeadline };
@@ -1223,6 +1219,7 @@ export class TaoIntents {
     const alpha = quote.alphaInput;
 
     // The checks that can fail for a reason of the order itself come first, before the user is asked for anything.
+    assertV2SubtensorData(origin, quote);
     let stakedRao = 0n;
     if (alpha) {
       stakedRao = await abortable(readStake(client, alpha.hotkey, coldkey, alpha.netuid), signal);
@@ -1735,12 +1732,26 @@ function settlerAbi(origin: SettlerChain) {
   return origin.orderTypehash === TYPEHASH_9737 ? intentsAbi9737 : intentsAbi;
 }
 
+/** The order in the format `origin` runs. */
+function buildOrderFor(origin: SettlerChain, fields: BuildOrderInput, refundTo: Address) {
+  if (origin.orderTypehash === TYPEHASH_V2) return buildOrderV2({ ...fields, refundTo });
+  if (origin.orderTypehash === TYPEHASH_9737) return buildOrder9737({ ...fields, refundTo });
+  return buildOrder(fields);
+}
+
 /**
- * What a V2 settler's `open` rejects in `subtensorData` that the SDK could otherwise send: a payload that isn't
- * exactly one `SubtensorData` (the Quoter's is used verbatim, and decoding it ignores trailing bytes), and root
- * stake (SN0) as an alpha input or output.
+ * What a V2 settler's `open` rejects in the quote's `subtensorData` (payout and alpha input) that the SDK could
+ * otherwise send: a payload that isn't exactly one `SubtensorData` (the Quoter's is used verbatim, and decoding it
+ * ignores trailing bytes), and root stake (SN0) as an alpha input or output.
  */
-function assertV2SubtensorData(origin: SettlerChain, subtensorData: Hex): void {
+function assertV2SubtensorData(origin: SettlerChain, quote: Quote): void {
+  if (origin.orderTypehash !== TYPEHASH_V2) return;
+  for (const data of [quote.subtensorData, quote.alphaInput?.subtensorData]) {
+    if (data) assertV2Payload(origin, data);
+  }
+}
+
+function assertV2Payload(origin: SettlerChain, subtensorData: Hex): void {
   if (size(subtensorData) !== 160) {
     throw new QuoterError({
       status: 200,

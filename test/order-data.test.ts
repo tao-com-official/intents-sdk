@@ -1,6 +1,6 @@
 import { decodeAbiParameters, keccak256, pad, toHex, zeroAddress } from "viem";
 import { describe, expect, it } from "vitest";
-import { inputOrderDataParams, subtensorDataParams, TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2 } from "../src/abi";
+import { inputOrderDataParams, inputOrderDataV2Params, subtensorDataParams, TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2 } from "../src/abi";
 import { buildOrder, encodeTransferTao } from "../src/order-data";
 import { TYPEHASH, USER } from "./helpers";
 
@@ -75,6 +75,10 @@ describe("order typehashes", () => {
   it("match the InputOrderData each format encodes", () => {
     expect(keccak256(toHex(`InputOrderData(${FIELDS})`))).toBe(TYPEHASH_16AE);
     expect(keccak256(toHex(`InputOrderData(${FIELDS},address refundTo)`))).toBe(TYPEHASH_9737);
-    expect(keccak256(toHex(`InputOrderData(${FIELDS},address refundTo,bytes32 deliveryBeneficiary,uint32 deliveryEid)`))).toBe(TYPEHASH_V2);
+  });
+
+  it("match the V2 InputOrderData the SDK encodes", () => {
+    const fields = inputOrderDataV2Params[0].components.map((c) => `${c.type} ${c.name}`).join(",");
+    expect(keccak256(toHex(`InputOrderData(${fields})`))).toBe(TYPEHASH_V2);
   });
 });

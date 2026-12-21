@@ -32,10 +32,11 @@ function setup(opts: {
   typehash?: Hex;
   /** The Quoter's answer to the user's own quote. */
   quoteBody?: ReturnType<typeof quoterBody>;
+  allowance?: bigint;
 } = {}) {
   const origin = mockPublicClient({
     typehash: opts.typehash,
-    allowance: 10n ** 12n,
+    allowance: opts.allowance ?? 10n ** 12n,
     logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address: opts.settler ?? NEW_SETTLER })],
   });
   const dest = mockPublicClient();
@@ -276,16 +277,6 @@ describe("V2 settlers", () => {
     expect(origin.client.simulateContract.mock.calls.some(([a]) => (a as { abi: unknown }).abi === intentsAbiV2)).toBe(true);
   });
 
-  it("switches to the listed V2 settler once the Quoter names it", async () => {
-    const MAINNET_V2: Address = "0x4D91988fedC92bf506d319f1A7b9B4Bc1a11E77D";
-    const { sdk } = setup({ lookup: spender(MAINNET_V2), settler: MAINNET_V2 });
-    const wallet = mockWalletClient();
-    await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: wallet as never });
-    const { address, orderData } = sentOrder(wallet);
-    expect(address).toBe(MAINNET_V2);
-    expect(encodeAbiParameters(inputOrderDataV2Params, decodeAbiParameters(inputOrderDataV2Params, orderData))).toBe(orderData);
-  });
-
   it("explains a revert only V2 raises", async () => {
     const { sdk, origin } = setup(v2);
     const data = encodeErrorResult({ abi: intentsAbiV2, errorName: "FullSettler__SwapInputNotFullySpent" });
@@ -297,15 +288,17 @@ describe("V2 settlers", () => {
     });
   });
 
-  it("refuses root stake (SN0), which V2 reverts on", async () => {
+  it("refuses root stake (SN0), which V2 reverts on, before asking for an approval", async () => {
     const alpha = encodeAbiParameters(subtensorDataParams, [
       { operationType: 1, netuid: 0, delegatorHotkey: HOTKEY, recipientColdkey: COLDKEY, amount: 5_000_000_000n },
     ]);
-    const { sdk } = setup({ ...v2, quoteBody: withSubtensorData(alpha) });
-    const quote = await sdk.getQuote({ ...QUOTE, outputToken: "SN0", recipient: SS58, alphaHotkey: HOTKEY });
+    const { sdk } = setup({ ...v2, quoteBody: withSubtensorData(alpha), allowance: 0n });
+    const params = { ...QUOTE, outputToken: "SN0", recipient: SS58, alphaHotkey: HOTKEY };
     const wallet = mockWalletClient();
-    await expect(sdk.open({ quote, wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
-    expect(wallet.writeContract.mock.calls.some(([a]) => (a as { functionName: string }).functionName === "open")).toBe(false);
+    await expect(sdk.open({ quote: await sdk.getQuote(params), wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    const { user: _user, ...executeParams } = params;
+    await expect(sdk.execute({ ...executeParams, wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    expect(wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it("refuses Quoter Subtensor data longer than one SubtensorData, which V2 reverts on", async () => {

@@ -1,6 +1,6 @@
 import { decodeAbiParameters, zeroAddress, type Address, type Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
-import { TaoIntents, type ProgressEvent } from "../src";
+import { TaoIntents, TYPEHASH_V2, type ProgressEvent, type TaoIntentsOptions } from "../src";
 import { inputOrderDataParams, subtensorDataParams } from "../src/abi";
 import { encodeAlphaStakeInput, STAKING_PRECOMPILE } from "../src/alpha";
 import { buildOrder } from "../src/order-data";
@@ -45,14 +45,14 @@ function setupEth(opts: { origin?: MockChainState; body?: unknown } = {}) {
 }
 
 /** Subtensor EVM -> Ethereum, paying with subnet alpha. */
-function setupAlpha(opts: { origin?: MockChainState; body?: unknown } = {}) {
+function setupAlpha(opts: { origin?: MockChainState; body?: unknown; chains?: TaoIntentsOptions["chains"] } = {}) {
   const origin = mockPublicClient({
     logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 1, address: SUBTENSOR_INTENTS })],
     ...opts.origin,
   });
   const dest = mockPublicClient();
   const fetchMock = vi.fn(async () => jsonResponse(opts.body ?? swapBody({ route: { poolFeeTier: 3000, amountOut: "50000000" }, outputAmount: "45000000" })));
-  const sdk = new TaoIntents({ settlerLookup: false, fetch: fetchMock as never, publicClients: { 964: origin.client as never, 1: dest.client as never }, now: () => NOW });
+  const sdk = new TaoIntents({ settlerLookup: false, fetch: fetchMock as never, publicClients: { 964: origin.client as never, 1: dest.client as never }, chains: opts.chains, now: () => NOW });
   return { sdk, origin, dest, fetchMock };
 }
 
@@ -550,6 +550,15 @@ describe("subnet alpha input", () => {
       code: "SWAP_QUOTE_FAILED",
       message: expect.stringContaining("SN64"),
     });
+  });
+
+  it("refuses root stake (SN0) on a V2 settler, which reverts on it, before anything is signed", async () => {
+    const v2: Address = "0x6666666666666666666666666666666666666666";
+    const { sdk } = setupAlpha({ origin: { typehash: TYPEHASH_V2 }, chains: { 964: { intents: v2, orderTypehash: TYPEHASH_V2 } } });
+    const quote = await sdk.getQuote({ ...alphaParams, inputToken: "SN0", amount: "1" });
+    const wallet = mockWalletClient({ chainId: 964 });
+    await expect(sdk.open({ quote, wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    expect(wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it("unstakes root stake 1:1 without asking the pool simulation", async () => {
