@@ -495,7 +495,8 @@ list is refused, whatever order type it reports: the switch follows the listed a
 `ONCHAIN_ORDER_DATA_TYPEHASH` is only checked against it.
 
 The V2 settlers (`TYPEHASH_V2`) take the same order with two delivery fields appended, which the SDK always leaves
-empty. Until their addresses are listed, use one by setting `chains[id].intents` and `orderTypehash: TYPEHASH_V2`.
+empty. Their Ethereum and Subtensor EVM addresses are listed, so an app on this version moves to V2 by itself when the
+Quoter starts naming them.
 
 ## License
 

@@ -18,8 +18,10 @@ export const KNOWN_SETTLERS: Readonly<Record<OrderTypehash, Readonly<Record<numb
     1: ["0x1252456515616DE1cFF3bc0a15CCF3b85Bf9294B"],
     964: ["0x2D3f088b124364C0002748dB5D0A30e82512efea"],
   },
-  // No mainnet V2 settler is deployed yet; list its addresses here once it is.
-  [TYPEHASH_V2]: {},
+  [TYPEHASH_V2]: {
+    1: ["0x4D91988fedC92bf506d319f1A7b9B4Bc1a11E77D"],
+    964: ["0x511451c78B26C23DB3DeaD3922c6EEc831082A9A"],
+  },
 });
 
 /** How long a failed lookup is remembered before the Quoter is asked again. */
