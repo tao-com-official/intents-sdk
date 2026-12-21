@@ -1,5 +1,5 @@
 import type { Address } from "viem";
-import { TYPEHASH_16AE, TYPEHASH_9737, type OrderTypehash } from "./abi";
+import { TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2, type OrderTypehash } from "./abi";
 import type { ChainConfig } from "./config";
 import { UnsupportedRouteError } from "./errors";
 
@@ -18,6 +18,8 @@ export const KNOWN_SETTLERS: Readonly<Record<OrderTypehash, Readonly<Record<numb
     1: ["0x1252456515616DE1cFF3bc0a15CCF3b85Bf9294B"],
     964: ["0x2D3f088b124364C0002748dB5D0A30e82512efea"],
   },
+  // No mainnet V2 settler is deployed yet; list its addresses here once it is.
+  [TYPEHASH_V2]: {},
 });
 
 /** How long a failed lookup is remembered before the Quoter is asked again. */

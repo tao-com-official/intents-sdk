@@ -306,6 +306,12 @@ export const REVERT_MESSAGES: Record<string, string> = {
   SubtensorStakingLib__LowerThanExpectedTaoAfterUnstake:
     "Unstaking the alpha returned less TAO than the minimum. The price moved; request a new quote, or raise the swap slippage.",
   SubtensorStakingLib__InvalidAmount: "The stake amount was rejected by the Subtensor staking precompile.",
+  // V2 settlers only.
+  FullSettlerV2__InvalidDelivery: "The order's delivery fields were rejected by the contract. This is an SDK bug; please report it.",
+  FullSettler__SwapInputNotFullySpent:
+    "The swap into USDC couldn't use the whole input: the pool ran out of liquidity at this price. Request a new quote, or pay a smaller amount.",
+  SubtensorStakingLib__PartialUnstake:
+    "The subnet pool could only sell part of the alpha. Request a new quote, or pay a smaller amount.",
   // wstTao / wstAlpha vaults (redeem to native TAO).
   ZeroUnitsOutstanding: "The wst vault is empty: there is nothing to redeem.",
   VaultInsolvent: "The wst vault has no stake backing its units right now. Redeeming is blocked until it recovers.",

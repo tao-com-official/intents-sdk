@@ -275,7 +275,7 @@ Things to know:
 
 ### Paying with subnet alpha
 
-On Subtensor EVM (964), `inputToken: "SN<netuid>"` (`"SN0"` is root stake) pays with alpha. The settler unstakes it for
+On Subtensor EVM (964), `inputToken: "SN<netuid>"` (`"SN0"` is root stake; V2 settlers refuse it) pays with alpha. The settler unstakes it for
 the user (`transferStakeFrom` + `removeStake`), swaps the TAO it gets into USDC, and escrows that.
 
 ```ts
@@ -375,7 +375,7 @@ holds the coldkey; the SDK checks that data pays the coldkey you asked for befor
 ## Delivering subnet alpha
 
 Subnet alpha tokens are an output on Subtensor EVM (964). Use `"SN<netuid>"` as `outputToken` (`"SN64"`; `"SN0"` is root
-stake) and a Substrate `recipient`, the coldkey that will own the stake:
+stake, which V2 settlers refuse) and a Substrate `recipient`, the coldkey that will own the stake:
 
 ```ts
 await intents.execute({
@@ -490,7 +490,12 @@ The first time it needs a chain's Intents contract, the SDK asks the Quoter whic
 quote per chain per `TaoIntents` instance; the answer is its `approvalSpender`), and encodes orders in that
 contract's format. The SDK release ships the addresses of every contract
 version it knows (`KNOWN_SETTLERS`), so when the protocol migrates to a new contract, apps already running the SDK
-switch over by themselves. If the lookup fails, the SDK uses the chain's built-in address.
+switch over by themselves. If the lookup fails, the SDK uses the chain's built-in address. A settler the SDK doesn't
+list is refused, whatever order type it reports: the switch follows the listed address, and the contract's
+`ONCHAIN_ORDER_DATA_TYPEHASH` is only checked against it.
+
+The V2 settlers (`TYPEHASH_V2`) take the same order with two delivery fields appended, which the SDK always leaves
+empty. Until their addresses are listed, use one by setting `chains[id].intents` and `orderTypehash: TYPEHASH_V2`.
 
 ## License
 

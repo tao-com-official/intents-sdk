@@ -73,6 +73,8 @@ export const MIRROR_COLDKEY: Hex = `0x${"5e".repeat(32)}`;
 
 export interface MockChainState {
   protocolFeeBps?: number;
+  /** What `ONCHAIN_ORDER_DATA_TYPEHASH` returns; default `typehashAt` the settler read. */
+  typehash?: Hex;
   balance?: bigint;
   allowance?: bigint;
   /** Native balance (`getBalance`). */
@@ -108,7 +110,7 @@ export function mockPublicClient(state: MockChainState = {}) {
     readContract: vi.fn(async ({ functionName, address }: { functionName: string; address?: string }) => {
       switch (functionName) {
         case "protocolFeeBps": return s.protocolFeeBps;
-        case "ONCHAIN_ORDER_DATA_TYPEHASH": return typehashAt(address);
+        case "ONCHAIN_ORDER_DATA_TYPEHASH": return s.typehash ?? typehashAt(address);
         case "balanceOf": return s.balance;
         case "allowance": return address === STAKING ? s.stakeAllowance : s.allowance;
         case "decimals":

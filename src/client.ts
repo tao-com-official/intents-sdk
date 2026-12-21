@@ -9,6 +9,7 @@ import {
   isAddress,
   parseEventLogs,
   parseUnits,
+  size,
   zeroAddress,
   type Address,
   type Hash,
@@ -19,7 +20,7 @@ import {
 import { abortable, throwIfAborted } from "./abort";
 import { encodeAlphaStakeInput, readMirrorColdkey, readStake, readStakeAllowance, simulateUnstakeProceeds, STAKING_PRECOMPILE, stakingAbi } from "./alpha";
 import { buildAttributionSuffix } from "./attribution";
-import { intentsAbi, intentsAbi9737, TYPEHASH_16AE, TYPEHASH_9737, SUBTENSOR_OP_ALPHA_STAKE, SUBTENSOR_OP_TRANSFER_TAO, subtensorDataParams } from "./abi";
+import { intentsAbi, intentsAbi9737, intentsAbiV2, TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2, SUBTENSOR_OP_ALPHA_STAKE, SUBTENSOR_OP_TRANSFER_TAO, subtensorDataParams } from "./abi";
 import {
   buildChains,
   DEFAULT_CHAINS,
@@ -64,7 +65,7 @@ import {
 } from "./evm-call";
 import { normalizeError } from "./normalize";
 import { SettlerRegistry, type SettlerChain } from "./deployments";
-import { buildOrder, buildOrder9737, encodeTransferTao, type OrderSwap } from "./order-data";
+import { buildOrder, buildOrder9737, buildOrderV2, encodeTransferTao, type OrderSwap } from "./order-data";
 import { Order, type OrderContext, type OrderRef } from "./order";
 import { encodeSs58, parseSubstrateAddress } from "./substrate";
 import { requestQuote, requestQuoteDeadlineMs, type QuoterAuth, type QuoterClientOptions, type QuoterRequest, type QuoterResponse } from "./quoter";
@@ -1177,7 +1178,13 @@ export class TaoIntents {
       orderDataType,
     };
     const refundTo = refundAddress(origin, quote);
-    const order = origin.orderTypehash === TYPEHASH_9737 ? buildOrder9737({ ...fields, refundTo: refundTo ?? user }) : buildOrder(fields);
+    if (origin.orderTypehash === TYPEHASH_V2 && fields.subtensorData) assertV2SubtensorData(origin, fields.subtensorData);
+    const order =
+      origin.orderTypehash === TYPEHASH_V2
+        ? buildOrderV2({ ...fields, refundTo: refundTo ?? user })
+        : origin.orderTypehash === TYPEHASH_9737
+          ? buildOrder9737({ ...fields, refundTo: refundTo ?? user })
+          : buildOrder(fields);
     // A native input is the transaction's value: the settler wraps it before swapping.
     const value = as?.nativeProceedsWei ?? (quote.inputKind === "native" ? quote.inputAmount : 0n);
     return { order, value, fillDeadline };
@@ -1724,7 +1731,28 @@ function settlerOf(response: QuoterResponse): Address | undefined {
 
 /** The settler ABI matching the order format `origin` runs. */
 function settlerAbi(origin: SettlerChain) {
+  if (origin.orderTypehash === TYPEHASH_V2) return intentsAbiV2;
   return origin.orderTypehash === TYPEHASH_9737 ? intentsAbi9737 : intentsAbi;
+}
+
+/**
+ * What a V2 settler's `open` rejects in `subtensorData` that the SDK could otherwise send: a payload that isn't
+ * exactly one `SubtensorData` (the Quoter's is used verbatim, and decoding it ignores trailing bytes), and root
+ * stake (SN0) as an alpha input or output.
+ */
+function assertV2SubtensorData(origin: SettlerChain, subtensorData: Hex): void {
+  if (size(subtensorData) !== 160) {
+    throw new QuoterError({
+      status: 200,
+      apiError: "INVALID_RESPONSE",
+      message: "The quote service returned malformed Subtensor data for the order. Nothing was sent.",
+      retryable: false,
+    });
+  }
+  const [data] = decodeAbiParameters(subtensorDataParams, subtensorData);
+  if (data.operationType === SUBTENSOR_OP_ALPHA_STAKE && data.netuid === 0) {
+    throw new UnsupportedRouteError(`The Intents contract on ${origin.name} doesn't accept root stake (SN0) as an alpha input or output.`);
+  }
 }
 
 /**
