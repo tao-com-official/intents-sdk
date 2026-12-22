@@ -492,6 +492,11 @@ contract's format. The SDK release ships the addresses of every contract
 version it knows (`KNOWN_SETTLERS`), so when the protocol migrates to a new contract, apps already running the SDK
 switch over by themselves. If the lookup fails, the SDK uses the chain's built-in address.
 
+## Playground
+
+`playground/` is a local web app that drives this SDK from source on mainnet: connect an EVM and a Substrate wallet, make
+every swap the SDK supports, and track the orders. See [playground/README.md](playground/README.md).
+
 ## License
 
 MIT
