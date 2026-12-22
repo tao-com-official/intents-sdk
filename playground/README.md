@@ -9,7 +9,7 @@ npm ci
 npm run dev       # http://localhost:5173
 ```
 
-Pick the network at the top. Switching disconnects the wallets and drops a swap still being signed, so finish it first.
+Pick the network at the top. Switching disconnects the wallets. It is locked while a swap, redeem or any other action is running.
 
 - **Testnet** (default): Sepolia ↔ Subtensor testnet (945), with the dev Quoter and solver. The SDK has no testnet built in, so [`src/networks.ts`](src/networks.ts) passes it in through the `chains` option, with the V2 settlers the dev solver fills from. They refuse root stake (`SN0`). Subnets with wstAlpha: 288, 333, 418. Gas needs Sepolia ETH and testnet TAO; test USDC (addresses in `networks.ts`) has a `mint(address,uint256)` anyone can call.
 - **Mainnet**: the SDK's own configuration. Every swap moves real funds, so start with small amounts.

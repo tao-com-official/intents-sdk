@@ -4,26 +4,18 @@ import { createRoot } from "react-dom/client";
 
 import type { Stake } from "./balances";
 import { Balances } from "./balances-card";
-import { NETWORKS, type Network, type NetworkId } from "./networks";
+import { EMPTY_SETTINGS, NETWORKS, storageKey, toSettings, type Network, type NetworkId, type Settings } from "./networks";
 import { Orders } from "./orders-card";
 import { RecoverCard } from "./recover-card";
 import { RedeemCard } from "./redeem-card";
 import { ALPHA, changeForm, startForm, type SwapForm } from "./routes";
 import { subtensorOf, type Session } from "./session";
 import { SwapCard } from "./swap-card";
-import { errorText, Json, load, save, Select, Text } from "./ui";
+import { errorText, Json, load, save, Select, Text, useAnyRunning } from "./ui";
 import { EvmCard, SubstrateCard } from "./wallet-cards";
 import type { EvmWallet, SubstrateWallet } from "./wallets";
 
 // ---- settings --------------------------------------------------------------
-
-interface Settings {
-  evmRpc: string;
-  subtensorRpc: string;
-  substrateRpc: string;
-  quoterUrl: string;
-}
-const EMPTY_SETTINGS: Settings = { evmRpc: "", subtensorRpc: "", substrateRpc: "", quoterUrl: "" };
 
 /** Blank fields keep the network's default. */
 function SettingsCard({ network, settings, onSave }: { network: Network; settings: Settings; onSave: (settings: Settings) => void }) {
@@ -120,11 +112,8 @@ function buildClient(network: Network, settings: Settings, onLog: (entry: LogEnt
   }
 }
 
-/** localStorage key of a network. Mainnet keeps the bare key it had before testnet was added. */
-const storageKey = (key: string, network: Network) => (network.testnet ? `${key}.testnet` : key);
-
 function useClient(network: Network) {
-  const [settings, setSettings] = useState<Settings>(() => ({ ...EMPTY_SETTINGS, ...load<Partial<Settings>>(storageKey("settings", network), {}) }));
+  const [settings, setSettings] = useState<Settings>(() => toSettings(load(storageKey("settings", network), {})));
   const [log, setLog] = useState<LogEntry[]>([]);
   const client = useMemo(() => buildClient(network, settings, (entry) => setLog((all) => [entry, ...all].slice(0, 100))), [network, settings]);
   const apply = (next: Settings) => {
@@ -172,10 +161,11 @@ function Tabs({ tab, setTab, panels }: { tab: Tab; setTab: (tab: Tab) => void; p
   );
 }
 
-/** Switching remounts the page, so nothing of one network (wallets, quotes, running swaps) reaches the other. */
+/** Switching remounts the page, so no wallet or quote of one network reaches the other. Locked while an action runs: it would go on unseen. */
 function Root() {
   const [id, setId] = useState<NetworkId>(() => (load<string>("network", "testnet") === "mainnet" ? "mainnet" : "testnet"));
   const network = NETWORKS[id];
+  const running = useAnyRunning();
   const choose = (next: string) => {
     save("network", next);
     setId(next as NetworkId);
@@ -184,7 +174,7 @@ function Root() {
     <>
       <header>
         <h1>Intents SDK Playground</h1>
-        <Select label="Network (switching disconnects)" value={id} set={choose} options={Object.entries(NETWORKS).map(([key, n]) => [key, n.label])} />
+        <Select label="Network (switching disconnects)" value={id} set={choose} disabled={running} options={Object.entries(NETWORKS).map(([key, n]) => [key, n.label])} />
       </header>
       {!network.testnet && <p className="banner">Mainnet: every swap here moves real funds.</p>}
       <App key={id} network={network} />

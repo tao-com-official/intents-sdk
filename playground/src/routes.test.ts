@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CHAINS, TaoIntents, TYPEHASH_V2, type ChainConfig } from "../../src";
-import { assertGenesis, NETWORKS } from "./networks";
+import { assertGenesis, EMPTY_SETTINGS, NETWORKS, storageKey, toSettings } from "./networks";
 import { ALPHA, changeForm, inputsOf, outputsOf, startForm, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
 
 const chains = Object.values(DEFAULT_CHAINS);
@@ -78,6 +78,13 @@ describe("playground routes", () => {
       expect(mainnet).not.toContain(chain.intents.toLowerCase());
       expect(mainnet).not.toContain(chain.usdc.toLowerCase());
     }
+  });
+
+  it("keeps testnet storage apart and mainnet's as it was before testnet", () => {
+    expect(storageKey("orders", NETWORKS.mainnet)).toBe("orders");
+    expect(storageKey("orders", NETWORKS.testnet)).toBe("orders.testnet");
+    expect(toSettings({ ethereumRpc: "https://old" })).toEqual({ ...EMPTY_SETTINGS, evmRpc: "https://old" });
+    expect(toSettings({ ethereumRpc: "https://old", evmRpc: "" })).toEqual(EMPTY_SETTINGS);
   });
 
   it("refuses a Substrate RPC of another network", () => {

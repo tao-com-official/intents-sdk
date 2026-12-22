@@ -98,6 +98,22 @@ export const NETWORKS: Record<NetworkId, Network> = {
   },
 };
 
+/** localStorage key of a network. Mainnet keeps the bare key it had before testnet was added. */
+export const storageKey = (key: string, network: Pick<Network, "testnet">) => (network.testnet ? `${key}.testnet` : key);
+
+export interface Settings {
+  evmRpc: string;
+  subtensorRpc: string;
+  substrateRpc: string;
+  quoterUrl: string;
+}
+export const EMPTY_SETTINGS: Settings = { evmRpc: "", subtensorRpc: "", substrateRpc: "", quoterUrl: "" };
+
+/** Saved settings over the blank ones. `evmRpc` was saved as `ethereumRpc` before testnet was added. */
+export function toSettings({ ethereumRpc, ...saved }: Partial<Settings> & { ethereumRpc?: string }): Settings {
+  return { ...EMPTY_SETTINGS, ...(ethereumRpc !== undefined ? { evmRpc: ethereumRpc } : {}), ...saved };
+}
+
 /** A Substrate RPC and the genesis hash of the chain it must serve. */
 export interface SubstrateRpc {
   url: string;
