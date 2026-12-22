@@ -1,6 +1,6 @@
 // Read-only chain reads for the Balances card. Order data still comes only from the SDK.
 
-import { substrateEvmAddress, type ChainConfig } from "@tao.com/intents-sdk";
+import type { ChainConfig } from "@tao.com/intents-sdk";
 import { createPublicClient, erc20Abi, formatUnits, http, type Address } from "viem";
 import { readMirrorColdkey } from "../../src/alpha";
 import { toViemChain } from "../../src/config";
@@ -43,7 +43,9 @@ export async function tokenBalances(chains: ChainConfig[], owner: Address): Prom
 
 async function stakesOf(rpc: string, coldkey: string): Promise<Stake[]> {
   const api = await chainApi(rpc);
-  const list = (await api.call.stakeInfoRuntimeApi!.getStakeInfoForColdkey!(coldkey)) as unknown as Iterable<{
+  const read = api.call.stakeInfoRuntimeApi?.getStakeInfoForColdkey;
+  if (read === undefined) throw new Error(`${rpc} has no stake runtime API: use a Bittensor node.`);
+  const list = (await read(coldkey)) as unknown as Iterable<{
     hotkey: { toString(): string };
     netuid: { toString(): string };
     stake: { toString(): string };
@@ -64,9 +66,9 @@ export async function mirrorOf(chain: ChainConfig, rpc: string, evm: Address): P
   return { mirror, stakes: await stakesOf(rpc, mirror) };
 }
 
-export async function coldkeyBalances(rpc: string, address: string): Promise<{ free: string; stakes: Stake[]; evm: Address }> {
+export async function coldkeyBalances(rpc: string, address: string): Promise<{ free: string; stakes: Stake[] }> {
   const api = await chainApi(rpc);
   const [account, stakes] = await Promise.all([api.query.system!.account!(address), stakesOf(rpc, address)]);
   const free = (account as unknown as { data: { free: { toString(): string } } }).data.free.toString();
-  return { free: formatUnits(BigInt(free), 9), stakes, evm: substrateEvmAddress(address) };
+  return { free: formatUnits(BigInt(free), 9), stakes };
 }

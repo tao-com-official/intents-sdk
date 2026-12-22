@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_CHAINS } from "../../src";
-import { ALPHA, changeForm, EMPTY_FORM, inputsOf, outputsOf, toQuoteParams } from "./routes";
+import { ALPHA, changeForm, EMPTY_FORM, inputsOf, outputsOf, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
 
 const chains = Object.values(DEFAULT_CHAINS);
 const evm = "0x1111111111111111111111111111111111111111" as const;
@@ -39,5 +39,26 @@ describe("playground routes", () => {
     const form = { ...EMPTY_FORM, amount: "1" };
     expect(toQuoteParams(form, chains, wallets).fillDeadline).toBeUndefined();
     expect(toQuoteParams({ ...form, fillMinutes: "10" }, chains, wallets, 1_000).fillDeadline).toBe(1_600);
+  });
+
+  it("reads the minimum output in the output token's own decimals", () => {
+    const min = (form: Partial<typeof EMPTY_FORM>) => toSendOptions({ ...EMPTY_FORM, minOutput: "1", ...form }, chains).minOutputAmount;
+    expect(min({ output: "USDC" })).toBe(1_000_000n);
+    expect(min({ originChainId: 964, input: "TAO", output: "USDC" })).toBe(1_000_000n);
+    expect(min({ originChainId: 964, input: "TAO", output: "ETH" })).toBe(10n ** 18n);
+    expect(min({ output: "TAO" })).toBe(10n ** 18n);
+    expect(min({ output: "wTAO" })).toBe(10n ** 18n);
+    expect(min({ output: ALPHA })).toBe(10n ** 9n);
+    expect(min({ minOutput: "" })).toBeUndefined();
+  });
+
+  it("reads a wst amount as 18-decimal token wei", () => {
+    expect(toWstAmount("1")).toBe(10n ** 18n);
+    expect(toWstAmount("0.000000001")).toBe(10n ** 9n);
+  });
+
+  it("refuses amounts that would weaken a guard instead of rounding them", () => {
+    for (const bad of ["", "-1", "1e3", "1,5", "abc"]) expect(() => toWstAmount(bad)).toThrow(/not an amount/);
+    expect(() => toSendOptions({ ...EMPTY_FORM, output: "USDC", minOutput: "1.0000001" }, chains)).toThrow(/more than 6 decimals/);
   });
 });

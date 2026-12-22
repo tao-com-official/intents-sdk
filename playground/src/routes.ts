@@ -1,10 +1,14 @@
-// Which swaps the form offers, and the form as the SDK's `QuoteParams`. No React and no SDK runtime import, so the
-// root test suite covers it.
+// Which swaps the form offers, and the form as the SDK's `QuoteParams`. No React, so the root test
+// suite covers it.
 
 import type { ChainConfig, QuoteParams } from "@tao.com/intents-sdk";
+import { parseUnits } from "viem";
+import { ETHEREUM } from "../../src/config"; // the root test suite has no alias for the package name
 
 /** Picker entry for subnet alpha; the netuid is its own field. */
 export const ALPHA = "SN";
+
+export const DEFAULT_NETUID = "64";
 
 export interface SwapForm {
   /** Which connected wallet pays. */
@@ -29,10 +33,10 @@ export interface SwapForm {
 
 export const EMPTY_FORM: SwapForm = {
   payer: "evm",
-  originChainId: 1,
+  originChainId: ETHEREUM,
   input: "USDC",
   output: "TAO",
-  netuid: "64",
+  netuid: DEFAULT_NETUID,
   hotkey: "",
   amount: "",
   recipient: "",
@@ -112,3 +116,27 @@ export function toQuoteParams(
     fillDeadline: minutes === undefined ? undefined : nowSeconds + Math.round(minutes * 60),
   };
 }
+
+/** `parseUnits`, which would round extra decimals and take a negative number, for amounts typed by hand. */
+function parseAmount(value: string, decimals: number, what: string): bigint {
+  const match = /^\d+(?:\.(\d+))?$/.exec(value.trim());
+  if (match === null) throw new Error(`${what} is not an amount: "${value}"`);
+  const fraction = match[1] ?? "";
+  if (fraction.length > decimals) throw new Error(`${what} has more than ${decimals} decimals`);
+  return parseUnits(value.trim(), decimals);
+}
+
+/** What `open` and `execute` take besides the quote. The minimum is in the output's own units: 9 decimals for alpha. */
+export function toSendOptions(form: SwapForm, chains: ChainConfig[]) {
+  const { destination } = chainsOf(form, chains);
+  const decimals = form.output === ALPHA ? 9 : destination.tokens.find((t) => t.symbol === form.output)?.decimals;
+  if (decimals === undefined) throw new Error(`${destination.name} has no ${form.output}`);
+  return {
+    minOutputAmount: form.minOutput.trim() === "" ? undefined : parseAmount(form.minOutput, decimals, "Minimum output"),
+    swapSlippageBps: optionalNumber(form.swapSlippageBps),
+    partnerId: text(form.partnerId),
+  };
+}
+
+/** A wst balance in token wei: wstTAO and wstAlpha are 18-decimal tokens, unlike the alpha they hold. */
+export const toWstAmount = (value: string) => parseAmount(value, 18, "Amount");

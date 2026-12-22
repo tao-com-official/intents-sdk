@@ -13,6 +13,5 @@
     "types": ["vite/client"],
     "paths": { "@tao.com/intents-sdk": ["../src/index.ts"] }
   },
-  "include": ["src"],
-  "exclude": ["src/**/*.test.ts"]
+  "include": ["src"]
 }
