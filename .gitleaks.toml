@@ -9,6 +9,8 @@ description = "Public test fixtures"
 regexes = [
   # //Alice's AccountId32 (her public key, the well-known Substrate dev account)
   '''0xd43593c715fdd31c61141abd04a99fd6822c8558854ccde39a5684e7a56da27d''',
+  # The same account as an SS58 address
+  '''5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY''',
   # The USDC contract on Ethereum mainnet
   '''(?i)0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48''',
 ]

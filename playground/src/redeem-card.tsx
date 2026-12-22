@@ -37,6 +37,7 @@ function Estimate({ estimate }: { estimate: WstRedeemEstimate }) {
       <h4>
         ≈ {formatUnits(estimate.estimatedTaoOut, 18)} TAO, at least {formatUnits(estimate.minTaoOut, 18)}
       </h4>
+      <p className="muted">Preview only. Redeem estimates again, so the minimum you sign can be lower than this one.</p>
       <Json value={estimate} />
     </div>
   );
