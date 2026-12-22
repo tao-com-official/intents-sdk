@@ -1,14 +1,14 @@
 // What the tabs share: the SDK client and the connected wallets.
 
 import type { ChainConfig, SubstrateSigner, TaoIntents } from "@tao.com/intents-sdk";
-import type { Network } from "./networks";
+import type { Network, SubstrateRpc } from "./networks";
 import type { EvmWallet, SubstrateWallet } from "./wallets";
 
 export interface Session {
   intents: TaoIntents;
   chains: ChainConfig[];
   network: Network;
-  substrateRpc: string;
+  substrateRpc: SubstrateRpc;
   evm?: EvmWallet;
   substrate?: SubstrateWallet;
 }

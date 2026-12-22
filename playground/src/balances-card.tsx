@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { Address } from "viem";
 
 import { coldkeyBalances, mirrorOf, tokenBalances, type Stake, type TokenBalance } from "./balances";
+import type { SubstrateRpc } from "./networks";
 import type { SwapForm } from "./routes";
 import { errorText, short } from "./ui";
 
@@ -23,7 +24,7 @@ interface BalanceView {
 
 interface Owners {
   chains: ChainConfig[];
-  rpc: string;
+  rpc: SubstrateRpc;
   evm?: Address;
   coldkey?: string;
 }

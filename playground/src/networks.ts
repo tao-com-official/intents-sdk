@@ -14,6 +14,8 @@ export interface Network {
   quoterUrl: string;
   /** WebSocket RPC for the Substrate wallet and stake reads. */
   substrateRpc: string;
+  /** Genesis hash of the Subtensor chain, which a Substrate signature is made for. */
+  genesis: string;
   /** A subnet that quotes, to start the form with. */
   netuid: string;
   chains?: Record<number, ChainOverrides>;
@@ -28,7 +30,7 @@ const SEPOLIA_USDC = "0x0370C1d3fcE40e766490bBE8B9e70034a1eCDf35";
 // Addresses from tao-intents-smart-contracts `registry/chains/{11155111,945}.json`.
 // `intents` pins `fullSettlerV2`, the only one the dev solver fills from. The dev Quoter still names the V1 settlers in
 // `approvalSpender`; the SDK ignores that for a pinned chain.
-// ponytail: pinned by hand, so a testnet redeploy means updating these two addresses.
+// Pinned by hand: a testnet redeploy means updating these two addresses.
 const TESTNET_CHAINS: Record<number, ChainOverrides> = {
   [SEPOLIA]: {
     name: "Sepolia",
@@ -81,6 +83,7 @@ export const NETWORKS: Record<NetworkId, Network> = {
     // Through this page's server (vite.config.ts): the dev Quoter allows no other browser origin.
     quoterUrl: "/quoter/testnet/api/v1/intents/quotes",
     substrateRpc: "wss://testnet.prod.tao.com",
+    genesis: "0x8f9cf856bf558a14440e75569c9e58594757048d7b3a84b5d25f6bd978263105",
     netuid: "288",
     chains: TESTNET_CHAINS,
   },
@@ -90,6 +93,18 @@ export const NETWORKS: Record<NetworkId, Network> = {
     chainIds: [ETHEREUM, SUBTENSOR_EVM],
     quoterUrl: "",
     substrateRpc: "wss://lite.prod.tao.com",
+    genesis: "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03",
     netuid: "64",
   },
 };
+
+/** A Substrate RPC and the genesis hash of the chain it must serve. */
+export interface SubstrateRpc {
+  url: string;
+  genesis: string;
+}
+
+/** The RPC is typed on the page and its genesis hash goes into what the wallet signs, so another chain's is refused. */
+export function assertGenesis({ url, genesis }: SubstrateRpc, found: string): void {
+  if (found !== genesis) throw new Error(`${url} is not the selected network's Substrate RPC: its genesis hash is ${found}`);
+}

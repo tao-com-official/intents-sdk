@@ -199,7 +199,8 @@ function App({ network }: { network: Network }) {
   const [form, setForm] = useState<SwapForm>(() => startForm(network));
   const [tab, setTab] = useState<Tab>("swap");
   const { refs, add, remove, refresh, changed } = useOrders(network);
-  const rpc = settings.substrateRpc.trim() || network.substrateRpc;
+  const url = settings.substrateRpc.trim() || network.substrateRpc;
+  const rpc = useMemo(() => ({ url, genesis: network.genesis }), [url, network]);
   const session: Session = { intents, chains, network, substrateRpc: rpc, evm, substrate };
   const payWithStake = (payer: SwapForm["payer"], { netuid, hotkey, amount }: Stake) => {
     setTab("swap");

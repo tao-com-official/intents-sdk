@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAINS, TaoIntents, type ChainConfig } from "../../src";
-import { NETWORKS } from "./networks";
+import { DEFAULT_CHAINS, TaoIntents, TYPEHASH_V2, type ChainConfig } from "../../src";
+import { assertGenesis, NETWORKS } from "./networks";
 import { ALPHA, changeForm, inputsOf, outputsOf, startForm, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
 
 const chains = Object.values(DEFAULT_CHAINS);
@@ -68,6 +68,7 @@ describe("playground routes", () => {
     const { chains: overrides, chainIds } = NETWORKS.testnet;
     const testnet = new TaoIntents({ chains: overrides }).getChains().filter((c) => chainIds.includes(c.id));
     expect(testnet.map((c) => c.id)).toEqual([945, 11155111]);
+    expect(testnet.every((c) => c.orderTypehash === TYPEHASH_V2)).toBe(true);
     const [subtensor, sepolia] = testnet as [ChainConfig, ChainConfig];
     expect(inputsOf(sepolia, "evm")).toEqual(inputsOf(DEFAULT_CHAINS[1]!, "evm"));
     expect(outputsOf(subtensor)).toEqual(outputsOf(DEFAULT_CHAINS[964]!));
@@ -77,5 +78,11 @@ describe("playground routes", () => {
       expect(mainnet).not.toContain(chain.intents.toLowerCase());
       expect(mainnet).not.toContain(chain.usdc.toLowerCase());
     }
+  });
+
+  it("refuses a Substrate RPC of another network", () => {
+    const { substrateRpc: url, genesis } = NETWORKS.testnet;
+    expect(() => assertGenesis({ url, genesis }, genesis)).not.toThrow();
+    expect(() => assertGenesis({ url, genesis }, NETWORKS.mainnet.genesis)).toThrow("not the selected network");
   });
 });

@@ -51,7 +51,7 @@ function AlphaFields(props: FormProps) {
   if (!pays && props.form.output !== ALPHA) return null;
   return (
     <div className="row">
-      <Text label="Netuid (0 is root)" {...bind(props, "netuid")} />
+      <Text label={props.session.network.testnet ? "Netuid (V2 refuses 0, root)" : "Netuid (0 is root)"} {...bind(props, "netuid")} />
       <Text
         label={pays ? "Hotkey the alpha is staked to (required)" : "Validator hotkey"}
         placeholder={pays ? "SS58" : "TAO.com validator"}

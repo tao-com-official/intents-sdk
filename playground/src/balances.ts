@@ -5,6 +5,7 @@ import { createPublicClient, erc20Abi, formatUnits, http, type Address } from "v
 import { readMirrorColdkey } from "../../src/alpha";
 import { toViemChain } from "../../src/config";
 import { encodeSs58 } from "../../src/substrate";
+import type { SubstrateRpc } from "./networks";
 import { chainApi } from "./wallets";
 
 export interface Stake {
@@ -41,10 +42,10 @@ export async function tokenBalances(chains: ChainConfig[], owner: Address): Prom
   return Promise.all(reads);
 }
 
-async function stakesOf(rpc: string, coldkey: string): Promise<Stake[]> {
+async function stakesOf(rpc: SubstrateRpc, coldkey: string): Promise<Stake[]> {
   const api = await chainApi(rpc);
   const read = api.call.stakeInfoRuntimeApi?.getStakeInfoForColdkey;
-  if (read === undefined) throw new Error(`${rpc} has no stake runtime API: use a Bittensor node.`);
+  if (read === undefined) throw new Error(`${rpc.url} has no stake runtime API: use a Bittensor node.`);
   const list = (await read(coldkey)) as unknown as Iterable<{
     hotkey: { toString(): string };
     netuid: { toString(): string };
@@ -61,13 +62,14 @@ async function stakesOf(rpc: string, coldkey: string): Promise<Stake[]> {
  * The Substrate account an EVM address maps to and its stakes: what that address can pay alpha from, and for a
  * coldkey's own EVM address, where a reverted alpha order leaves the stake.
  */
-export async function mirrorOf(chain: ChainConfig, rpc: string, evm: Address): Promise<{ mirror: string; stakes: Stake[] }> {
+export async function mirrorOf(chain: ChainConfig, rpc: SubstrateRpc, evm: Address): Promise<{ mirror: string; stakes: Stake[] }> {
   const mirror = encodeSs58(await readMirrorColdkey(clientOf(chain), evm));
   return { mirror, stakes: await stakesOf(rpc, mirror) };
 }
 
-export async function coldkeyBalances(rpc: string, address: string): Promise<{ free: string; stakes: Stake[] }> {
+export async function coldkeyBalances(rpc: SubstrateRpc, address: string): Promise<{ free: string; stakes: Stake[] }> {
   const api = await chainApi(rpc);
+  // `system.account` is there on both networks, and `chainApi` lets no other chain through.
   const [account, stakes] = await Promise.all([api.query.system!.account!(address), stakesOf(rpc, address)]);
   const free = (account as unknown as { data: { free: { toString(): string } } }).data.free.toString();
   return { free: formatUnits(BigInt(free), 9), stakes };
