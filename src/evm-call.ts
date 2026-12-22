@@ -1,4 +1,4 @@
-import { bytesToHex, concatHex, encodeFunctionData, erc20Abi, getAbiItem, getAddress, getEventSelector, hexToBytes, type Address, type Hex } from "viem";
+import { bytesToHex, concatHex, decodeEventLog, encodeFunctionData, erc20Abi, getAbiItem, getAddress, getEventSelector, hexToBytes, sliceHex, type Address, type Hex } from "viem";
 import { intentsAbi } from "./abi";
 import { STAKING_PRECOMPILE, stakingAbi } from "./alpha";
 import { EvmCallFailedError, InvalidParamsError } from "./errors";
@@ -277,15 +277,22 @@ export function buildEvmCallStakeBatch(a: {
 interface EvmLog {
   address?: string;
   topics?: readonly (string | null)[];
+  data?: string;
+}
+
+/** The contract an `Open` event says the order is filled on. */
+export function destinationSettlerOf(resolved: { fillInstructions: readonly { destinationSettler: Hex }[] }): Address | undefined {
+  const settler = resolved.fillInstructions[0]?.destinationSettler;
+  return settler && BigInt(settler) !== 0n ? getAddress(sliceHex(settler, 12)) : undefined;
 }
 
 /**
- * The order id of the intent a batch opened, read from its events. `evm.call` produces no Ethereum transaction
+ * The order id of the intent a batch opened, and the contract it is filled on, read from its events. `evm.call` produces no Ethereum transaction
  * and so no receipt: the `evm.Log` events of the batch are the only place the contract's `Open` log appears.
  *
  * @throws `EvmCallFailedError` if any `evm.call` of the batch failed inside the EVM, or no `Open` log is found.
  */
-export function readOpenedOrder(events: readonly SubstrateEvent[], settler: Address, extrinsicHash: Hex): Hex {
+export function readOpenedOrder(events: readonly SubstrateEvent[], settler: Address, extrinsicHash: Hex): { orderId: Hex; destinationSettler?: Address } {
   // An `evm.call` whose EVM execution reverted still dispatches successfully (see `buildEvmCallBatch`).
   const failed = events.find((e) => e.section === "evm" && e.method === "ExecutedFailed");
   if (failed) {
@@ -299,7 +306,14 @@ export function readOpenedOrder(events: readonly SubstrateEvent[], settler: Addr
     if (e.section !== "evm" || e.method !== "Log") continue;
     const log = e.data[0] as EvmLog | undefined;
     if (log?.address?.toLowerCase() === settler.toLowerCase() && log.topics?.[0]?.toLowerCase() === OPEN_TOPIC.toLowerCase() && log.topics[1]) {
-      return log.topics[1] as Hex;
+      const orderId = log.topics[1] as Hex;
+      try {
+        const { args } = decodeEventLog({ abi: intentsAbi, eventName: "Open", topics: log.topics as [Hex, Hex], data: log.data as Hex });
+        return { orderId, destinationSettler: destinationSettlerOf(args.resolvedOrder) };
+      } catch {
+        // The order is open either way; without the event's data it is tracked on the contract the chain runs now.
+        return { orderId };
+      }
     }
   }
   throw new EvmCallFailedError("The batch was included but no `Open` event from the Intents contract was found in it.", extrinsicHash);

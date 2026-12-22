@@ -95,15 +95,19 @@ export class SettlerRegistry {
   }
 
   #formatOf(chain: ChainConfig, address: Address): OrderTypehash {
-    for (const typehash of Object.keys(KNOWN_SETTLERS) as OrderTypehash[]) {
-      if (KNOWN_SETTLERS[typehash][chain.id]?.some((a) => sameAddress(a, address))) return typehash;
-    }
+    const known = knownFormatOf(chain.id, address);
+    if (known) return known;
     // Only for the address the caller configured: a Quoter-named address must be one the SDK lists.
     if (chain.orderTypehash && sameAddress(address, chain.intents)) return chain.orderTypehash;
     throw new UnsupportedRouteError(
       `The Intents contract on ${chain.name} (${address}) is not one this SDK version knows how to encode orders for. Update @tao.com/intents-sdk, or set \`chains[${chain.id}].intents\` and \`orderTypehash\` if you deployed it yourself.`,
     );
   }
+}
+
+/** The order format of a listed settler. */
+export function knownFormatOf(chainId: number, address: Address): OrderTypehash | undefined {
+  return (Object.keys(KNOWN_SETTLERS) as OrderTypehash[]).find((t) => KNOWN_SETTLERS[t][chainId]?.some((a) => sameAddress(a, address)));
 }
 
 function sameAddress(a: Address, b: Address): boolean {

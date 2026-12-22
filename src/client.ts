@@ -60,11 +60,12 @@ import {
   buildEvmCallStakeBatch,
   buildEvmCallTransferBatch,
   evmAddressOfAccountId,
+  destinationSettlerOf,
   readOpenedOrder,
   weiToRao,
 } from "./evm-call";
 import { normalizeError } from "./normalize";
-import { SettlerRegistry, type SettlerChain } from "./deployments";
+import { knownFormatOf, SettlerRegistry, type SettlerChain } from "./deployments";
 import { buildOrder, buildOrder9737, buildOrderV2, encodeTransferTao, type BuildOrderInput, type OrderSwap } from "./order-data";
 import { Order, type OrderContext, type OrderRef } from "./order";
 import { encodeSs58, parseSubstrateAddress } from "./substrate";
@@ -715,8 +716,8 @@ export class TaoIntents {
       signal,
       onProgress,
     });
-    // Both checks run before any approval, so a user is never charged gas to approve an order that can't go through.
-    assertV2SubtensorData(origin, quote);
+    // These run before any approval, so a user is never charged gas to approve an order that can't go through.
+    await this.#assertOrderFormat(origin, quote, signal);
     await this.#assertStake(origin, quote, signal);
     const swap = await this.#planSwap({ origin, destination, quote, slippageBps: swapSlippageBps, signal, onProgress });
 
@@ -818,13 +819,13 @@ export class TaoIntents {
     assertSlippageBps(swapSlippageBps, "swapSlippageBps");
     if (partnerId !== undefined) buildAttributionSuffix(partnerId); // fail before any approval
     throwIfAborted(signal);
-    const origin = await abortable(this.#settlerChain(quoteParams.originChainId), signal);
+    let origin = await abortable(this.#settlerChain(quoteParams.originChainId), signal);
     const destination = getChainConfig(this.#chains, quoteParams.destinationChainId);
     const input = await abortable(this.#resolveInput(origin, quoteParams.inputToken), signal);
     const amount = parseInputAmount(quoteParams, input.token);
     const wallet = await abortable(connectWallet(walletInput), signal);
 
-    const { allowance, approvalNeeded } = await this.#checkOrigin({ origin, wallet, input, amount, signal, onProgress });
+    let { allowance, approvalNeeded } = await this.#checkOrigin({ origin, wallet, input, amount, signal, onProgress });
 
     // `open` re-verifies chain/balance silently; don't repeat those events.
     const openProgress: CallOptions["onProgress"] = (e) => {
@@ -845,9 +846,15 @@ export class TaoIntents {
     };
 
     let quote = await freshQuote();
+    // The lookup is cached: after a migration the quote can name a newer settler, and that is the one to approve.
+    const quotedOrigin = await abortable(this.#settlerChain(origin.id, quote.settler), signal);
+    if (quotedOrigin.intents.toLowerCase() !== origin.intents.toLowerCase()) {
+      origin = quotedOrigin;
+      ({ allowance, approvalNeeded } = await this.#checkOrigin({ origin, wallet, input, amount, signal }));
+    }
     // Settle everything that can fail for a reason of the order itself (no stake to unstake, a swap with no
     // liquidity) before paying for an approval. `open` prices the swap again right before it signs.
-    assertV2SubtensorData(origin, quote);
+    await this.#assertOrderFormat(origin, quote, signal);
     await this.#assertStake(origin, quote, signal);
     await this.#planSwap({ origin, destination, quote, slippageBps: swapSlippageBps, signal });
     let approvalTxHash: Hash | undefined;
@@ -1130,7 +1137,19 @@ export class TaoIntents {
     }
   }
 
-  /** The order for a quote: its swap fields, fee cap and type hash, with a fill deadline fresh enough to sign. */
+  /** Refuse a quote whose order `origin`'s settler would reject for its format, whatever the balances and allowances. */
+  async #assertOrderFormat(origin: SettlerChain, quote: Quote, signal?: AbortSignal): Promise<void> {
+    assertV2SubtensorData(origin, quote);
+    refundAddress(origin, quote);
+    const orderDataType = await abortable(this.#getTypehash(origin), signal);
+    if (orderDataType.toLowerCase() !== origin.orderTypehash) {
+      throw new UnsupportedRouteError(
+        `The Intents contract on ${origin.name} (${origin.intents}) uses order type ${orderDataType}, not the ${origin.orderTypehash} this SDK expects for it.`,
+      );
+    }
+  }
+
+  /** The order for a quote (checked by `#assertOrderFormat`): its swap fields, fee cap and type hash, with a fill deadline fresh enough to sign. */
   async #assembleOrder(args: {
     origin: SettlerChain;
     destination: ChainConfig;
@@ -1145,12 +1164,6 @@ export class TaoIntents {
   }): Promise<{ order: ReturnType<typeof buildOrder>; value: bigint; fillDeadline: number }> {
     const { origin, destination, quote, swap, signal, as } = args;
     const maxProtocolFeeBps = quote.protocolFeeBps ?? (await abortable(this.#readProtocolFee(origin), signal));
-    const orderDataType = await abortable(this.#getTypehash(origin), signal);
-    if (orderDataType.toLowerCase() !== origin.orderTypehash) {
-      throw new UnsupportedRouteError(
-        `The Intents contract on ${origin.name} (${origin.intents}) uses order type ${orderDataType}, not the ${origin.orderTypehash} this SDK expects for it.`,
-      );
-    }
 
     // As late as possible: this is the deadline the user signs.
     const now = this.#now();
@@ -1177,7 +1190,7 @@ export class TaoIntents {
       subtensorData: (as?.nativeProceedsWei === undefined && quote.alphaInput?.subtensorData) || quote.subtensorData,
       maxProtocolFeeBps,
       fillDeadline,
-      orderDataType,
+      orderDataType: origin.orderTypehash,
     };
     const refundTo = refundAddress(origin, quote);
     const order = buildOrderFor(origin, fields, refundTo ?? user);
@@ -1219,7 +1232,7 @@ export class TaoIntents {
     const alpha = quote.alphaInput;
 
     // The checks that can fail for a reason of the order itself come first, before the user is asked for anything.
-    assertV2SubtensorData(origin, quote);
+    await this.#assertOrderFormat(origin, quote, signal);
     let stakedRao = 0n;
     if (alpha) {
       stakedRao = await abortable(readStake(client, alpha.hotkey, coldkey, alpha.netuid), signal);
@@ -1295,9 +1308,9 @@ export class TaoIntents {
         }
       },
     });
-    let orderId: Hex;
+    let opened: ReturnType<typeof readOpenedOrder>;
     try {
-      orderId = readOpenedOrder(result.events, origin.intents, result.extrinsicHash);
+      opened = readOpenedOrder(result.events, origin.intents, result.extrinsicHash);
     } catch (error) {
       if (error instanceof EvmCallFailedError && alpha) {
         // The batch committed with the stake already moved to the mirror.
@@ -1310,9 +1323,17 @@ export class TaoIntents {
       }
       throw error;
     }
+    const { orderId, destinationSettler } = opened;
     onProgress?.({ step: "substrate-confirmed", extrinsicHash: result.extrinsicHash, blockHash: result.blockHash, orderId });
 
-    const ref: OrderRef = { orderId, originChainId: origin.id, destinationChainId: destination.id, fillDeadline };
+    const ref: OrderRef = {
+      orderId,
+      originChainId: origin.id,
+      destinationChainId: destination.id,
+      fillDeadline,
+      originSettler: origin.intents,
+      destinationSettler,
+    };
     return { order: new Order(ref, this.#ctx), orderId, extrinsicHash: result.extrinsicHash, blockHash: result.blockHash };
   }
 
@@ -1696,7 +1717,7 @@ export class TaoIntents {
     txHash: Hash,
   ): OrderRef {
     const events = parseEventLogs({ abi: intentsAbi, eventName: "Open", logs });
-    const open = events.find((e) => e.address.toLowerCase() === origin.intents.toLowerCase());
+    const open = events.find((e) => e.address.toLowerCase() === origin.intents.toLowerCase() || knownFormatOf(origin.id, e.address));
     if (!open) {
       throw new OrderNotFoundError(`No Open event from the Intents contract found in transaction ${txHash}.`);
     }
@@ -1711,6 +1732,8 @@ export class TaoIntents {
       destinationChainId: Number(destinationChainId),
       fillDeadline: resolved.fillDeadline,
       openTxHash: txHash,
+      originSettler: open.address,
+      destinationSettler: destinationSettlerOf(resolved),
     };
   }
 }

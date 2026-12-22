@@ -26,6 +26,8 @@ function setup(opts: {
   /** `approvalSpender` on the user's own quote. */
   quoted?: Address;
   settler?: Address;
+  /** The destination settler its `Open` event names. */
+  destinationSettler?: Address;
   chains?: TaoIntentsOptions["chains"];
   now?: () => number;
   /** What the origin settler reports as `ONCHAIN_ORDER_DATA_TYPEHASH`. */
@@ -37,7 +39,7 @@ function setup(opts: {
   const origin = mockPublicClient({
     typehash: opts.typehash,
     allowance: opts.allowance ?? 10n ** 12n,
-    logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address: opts.settler ?? NEW_SETTLER })],
+    logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address: opts.settler ?? NEW_SETTLER, destinationSettler: opts.destinationSettler })],
   });
   const dest = mockPublicClient();
   const lookup = vi.fn(opts.lookup ?? spender(NEW_SETTLER));
@@ -285,6 +287,54 @@ describe("V2 settlers", () => {
     const { address, orderData } = sentOrder(wallet);
     expect(address).toBe(MAINNET_V2);
     expect(encodeAbiParameters(inputOrderDataV2Params, decodeAbiParameters(inputOrderDataV2Params, orderData))).toBe(orderData);
+  });
+
+  describe("on a client that looked V1 up before the cutover", () => {
+    const V2: Address = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const V2_964: Address = KNOWN_SETTLERS[TYPEHASH_V2][964]![0]!;
+    const V1_964: Address = KNOWN_SETTLERS[TYPEHASH_9737][964]![0]!;
+    const warm = { lookup: ({ originChainId }: { originChainId: string }) => spender(originChainId === "964" ? V1_964 : NEW_SETTLER)() };
+    const { user: _user, ...EXECUTE } = QUOTE;
+    const spenders = (wallet: ReturnType<typeof mockWalletClient>) =>
+      wallet.writeContract.mock.calls.map(([a]) => a as { functionName: string; args: unknown[] }).filter((a) => a.functionName === "approve").map((a) => a.args[0]);
+    const readAt = (client: ReturnType<typeof mockPublicClient>["client"], fn: string) =>
+      client.readContract.mock.calls.map(([a]) => a as { functionName: string; address: Address }).filter((a) => a.functionName === fn).at(-1)!.address;
+
+    it("approves only the V2 settler the quote names", async () => {
+      const { sdk, origin } = setup({ ...warm, quoted: V2, settler: V2, allowance: 0n });
+      const wallet = mockWalletClient();
+      // Once approved, `open` finds the allowance in place.
+      wallet.writeContract.mockImplementation(async () => { origin.state.allowance = 10n ** 12n; return `0x${"11".repeat(32)}` as Hex; });
+      await sdk.execute({ ...EXECUTE, wallet: wallet as never });
+      expect(spenders(wallet)).toEqual([V2]);
+      expect(sentOrder(wallet).address).toBe(V2);
+    });
+
+    it("tracks the order on the V2 pair it was opened on, also after a reload", async () => {
+      const { sdk, origin, dest } = setup({ ...warm, quoted: V2, settler: V2, destinationSettler: V2_964 });
+      const { order } = await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: mockWalletClient() as never });
+      for (const o of [order, sdk.getOrder(JSON.parse(JSON.stringify(order)))]) {
+        await o.getStatus();
+        expect(readAt(origin.client, "orderStatus")).toBe(V2);
+        expect(readAt(dest.client, "fillRecords")).toBe(V2_964);
+      }
+    });
+  });
+
+  it("recovers a V1 order from its transaction after the cutover", async () => {
+    const { sdk } = setup({ lookup: spender(KNOWN_SETTLERS[TYPEHASH_V2][1]![0]), settler: NEW_SETTLER });
+    expect((await sdk.getOrderByTransaction(1, `0x${"11".repeat(32)}`)).originSettler).toBe(NEW_SETTLER);
+  });
+
+  it("refuses a wrong order type or `refundTo` before asking for an approval", async () => {
+    const wallet = mockWalletClient();
+    const wrong = setup({ typehash: TYPEHASH_V2, allowance: 0n });
+    await expect(wrong.sdk.open({ quote: await wrong.sdk.getQuote(QUOTE), wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const self = setup({ quoted: V2, allowance: 0n });
+    const quote = await self.sdk.getQuote({ ...QUOTE, refundTo: V2 });
+    await expect(self.sdk.open({ quote, wallet: wallet as never })).rejects.toMatchObject({ code: "INVALID_PARAMS" });
+    expect(wallet.writeContract).not.toHaveBeenCalled();
   });
 
   it("explains a revert only V2 raises", async () => {

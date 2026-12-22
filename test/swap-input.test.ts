@@ -1,7 +1,7 @@
 import { decodeAbiParameters, zeroAddress, type Address, type Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
 import { TaoIntents, TYPEHASH_V2, type ProgressEvent, type TaoIntentsOptions } from "../src";
-import { inputOrderDataParams, subtensorDataParams } from "../src/abi";
+import { inputOrderDataParams, subtensorDataParams, TYPEHASH_9737 } from "../src/abi";
 import { encodeAlphaStakeInput, STAKING_PRECOMPILE } from "../src/alpha";
 import { buildOrder } from "../src/order-data";
 import { applySlippage, quoteUsdcMinOut, resolveSwapEstimate, usableRoute, usdToUsdc } from "../src/swap";
@@ -543,6 +543,7 @@ describe("subnet alpha input", () => {
       if (functionName === "addressMapping") return MIRROR_COLDKEY;
       if (functionName === "getStake") return 10n ** 12n;
       if (functionName === "allowance") return 0n;
+      if (functionName === "ONCHAIN_ORDER_DATA_TYPEHASH") return TYPEHASH_9737;
       throw new Error("precompile failed");
     });
     const quote = await sdk.getQuote({ ...alphaParams, amount: "1" });

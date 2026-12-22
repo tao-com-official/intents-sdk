@@ -1,4 +1,4 @@
-import { encodeAbiParameters, encodeEventTopics, getAbiItem, type Address, type Hex } from "viem";
+import { encodeAbiParameters, encodeEventTopics, getAbiItem, pad, zeroAddress, type Address, type Hex } from "viem";
 import { vi } from "vitest";
 import { intentsAbi, TYPEHASH_9737, type OrderTypehash } from "../src/abi";
 import { KNOWN_SETTLERS } from "../src/deployments";
@@ -35,7 +35,7 @@ export function jsonResponse(body: unknown, status = 200): Response {
 }
 
 /** A receipt log for `Open`, encoded exactly like the contract would emit it. */
-export function openLog(opts: { fillDeadline: number; destinationChainId: number; address?: Address }) {
+export function openLog(opts: { fillDeadline: number; destinationChainId: number; address?: Address; destinationSettler?: Address }) {
   const item = getAbiItem({ abi: intentsAbi, name: "Open" });
   const topics = encodeEventTopics({ abi: intentsAbi, eventName: "Open", args: { orderId: ORDER_ID } });
   const resolved = {
@@ -47,7 +47,7 @@ export function openLog(opts: { fillDeadline: number; destinationChainId: number
     maxSpent: [],
     minReceived: [],
     fillInstructions: [
-      { destinationChainId: BigInt(opts.destinationChainId), destinationSettler: `0x${"00".repeat(32)}` as Hex, originData: "0x" as Hex },
+      { destinationChainId: BigInt(opts.destinationChainId), destinationSettler: pad(opts.destinationSettler ?? zeroAddress), originData: "0x" as Hex },
     ],
   };
   const data = encodeAbiParameters(

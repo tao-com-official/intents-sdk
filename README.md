@@ -209,7 +209,8 @@ const stop = order.watch((s) => render(s.state));       // fires on every state 
 const final = await order.waitForSettlement({ signal, timeoutMs: 15 * 60_000 });
 ```
 
-Persist `order.toJSON()` (plain JSON) so tracking survives a page reload:
+Persist `order.toJSON()` (plain JSON) so tracking survives a page reload. It names the Intents contracts the order was
+opened on and is filled on, so tracking also survives a contract upgrade:
 
 ```ts
 localStorage.setItem("order", JSON.stringify(order));
