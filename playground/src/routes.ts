@@ -3,12 +3,10 @@
 
 import type { ChainConfig, QuoteParams } from "@tao.com/intents-sdk";
 import { parseUnits } from "viem";
-import { ETHEREUM } from "../../src/config"; // the root test suite has no alias for the package name
+import type { Network } from "./networks";
 
 /** Picker entry for subnet alpha; the netuid is its own field. */
 export const ALPHA = "SN";
-
-export const DEFAULT_NETUID = "64";
 
 export interface SwapForm {
   /** Which connected wallet pays. */
@@ -31,12 +29,10 @@ export interface SwapForm {
   partnerId: string;
 }
 
-export const EMPTY_FORM: SwapForm = {
+const EMPTY_FORM: Omit<SwapForm, "originChainId" | "netuid"> = {
   payer: "evm",
-  originChainId: ETHEREUM,
   input: "USDC",
   output: "TAO",
-  netuid: DEFAULT_NETUID,
   hotkey: "",
   amount: "",
   recipient: "",
@@ -48,6 +44,9 @@ export const EMPTY_FORM: SwapForm = {
   partnerId: "",
 };
 
+/** The form a network starts with: USDC on its EVM chain to native TAO. */
+export const startForm = ({ chainIds, netuid }: Pick<Network, "chainIds" | "netuid">): SwapForm => ({ ...EMPTY_FORM, originChainId: chainIds[0], netuid });
+
 export function inputsOf(chain: ChainConfig, payer: SwapForm["payer"]): string[] {
   const tokens = chain.tokens.filter((t) => t.input && (payer === "evm" || t.isNative)).map((t) => t.symbol);
   return chain.substrateRecipients ? [...tokens, ALPHA] : tokens;
@@ -58,7 +57,7 @@ export function outputsOf(chain: ChainConfig): string[] {
   return chain.substrateRecipients ? [...tokens, ALPHA] : tokens;
 }
 
-/** The chains of a form. The SDK has two and refuses same-chain swaps, so the destination is the other one. */
+/** The chains of a form. A network has two and the SDK refuses same-chain swaps, so the destination is the other one. */
 export function chainsOf(form: SwapForm, chains: ChainConfig[]): { origin: ChainConfig; destination: ChainConfig } {
   const origin = chains.find((c) => c.id === form.originChainId);
   const destination = chains.find((c) => c.id !== form.originChainId);

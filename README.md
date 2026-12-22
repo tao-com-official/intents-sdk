@@ -494,7 +494,7 @@ switch over by themselves. If the lookup fails, the SDK uses the chain's built-i
 
 ## Playground
 
-`playground/` is a local web app that drives this SDK from source on mainnet: connect an EVM and a Substrate wallet, make
+`playground/` is a local web app that drives this SDK from source on testnet or mainnet: connect an EVM and a Substrate wallet, make
 every swap the SDK supports, and track the orders. See [playground/README.md](playground/README.md).
 
 ## License

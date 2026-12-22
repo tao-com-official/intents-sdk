@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAINS } from "../../src";
-import { ALPHA, changeForm, EMPTY_FORM, inputsOf, outputsOf, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
+import { DEFAULT_CHAINS, TaoIntents, type ChainConfig } from "../../src";
+import { NETWORKS } from "./networks";
+import { ALPHA, changeForm, inputsOf, outputsOf, startForm, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
 
 const chains = Object.values(DEFAULT_CHAINS);
+const EMPTY_FORM = startForm(NETWORKS.mainnet);
 const evm = "0x1111111111111111111111111111111111111111" as const;
 const coldkey = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
 const wallets = { evm, coldkey };
@@ -60,5 +62,20 @@ describe("playground routes", () => {
   it("refuses amounts that would weaken a guard instead of rounding them", () => {
     for (const bad of ["", "-1", "1e3", "1,5", "abc"]) expect(() => toWstAmount(bad)).toThrow(/not an amount/);
     expect(() => toSendOptions({ ...EMPTY_FORM, output: "USDC", minOutput: "1.0000001" }, chains)).toThrow(/more than 6 decimals/);
+  });
+
+  it("configures testnet to offer what mainnet does, on its own chains and settlers", () => {
+    const { chains: overrides, chainIds } = NETWORKS.testnet;
+    const testnet = new TaoIntents({ chains: overrides }).getChains().filter((c) => chainIds.includes(c.id));
+    expect(testnet.map((c) => c.id)).toEqual([945, 11155111]);
+    const [subtensor, sepolia] = testnet as [ChainConfig, ChainConfig];
+    expect(inputsOf(sepolia, "evm")).toEqual(inputsOf(DEFAULT_CHAINS[1]!, "evm"));
+    expect(outputsOf(subtensor)).toEqual(outputsOf(DEFAULT_CHAINS[964]!));
+    expect(inputsOf(subtensor, "substrate")).toEqual(["TAO", ALPHA]);
+    const mainnet = JSON.stringify(DEFAULT_CHAINS).toLowerCase();
+    for (const chain of testnet) {
+      expect(mainnet).not.toContain(chain.intents.toLowerCase());
+      expect(mainnet).not.toContain(chain.usdc.toLowerCase());
+    }
   });
 });

@@ -116,7 +116,7 @@ function MnemonicForm({ rpc, onWallet }: SubstrateProps) {
   return (
     <details>
       <summary>Use a mnemonic</summary>
-      <p className="error">This is mainnet: use a throwaway wallet only.</p>
+      <p className="error">Use a throwaway wallet only.</p>
       <form
         className="row"
         onSubmit={(e) => {

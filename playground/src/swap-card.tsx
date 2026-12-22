@@ -4,7 +4,7 @@ import type { Order, Quote, TaoIntents } from "@tao.com/intents-sdk";
 import { useEffect, useState } from "react";
 
 import { ALPHA, chainsOf, changeForm, defaultRecipient, inputsOf, optionalNumber, outputsOf, toQuoteParams, toSendOptions, type SwapForm } from "./routes";
-import { evmOf, substrateSignerOf, type Session } from "./session";
+import { evmOf, fundsOf, substrateSignerOf, type Session } from "./session";
 import { Json, required, Select, Text, useRun } from "./ui";
 
 interface FormProps {
@@ -111,7 +111,7 @@ function useSecondsLeft(quote: Quote): number {
   return Math.floor(quote.validUntil - now);
 }
 
-function QuoteResult({ quote, recipient, open }: { quote: Quote; recipient?: string; open: () => void }) {
+function QuoteResult({ quote, recipient, funds, open }: { quote: Quote; recipient?: string; funds: string; open: () => void }) {
   const secondsLeft = useSecondsLeft(quote);
   return (
     <div className="result">
@@ -125,7 +125,7 @@ function QuoteResult({ quote, recipient, open }: { quote: Quote; recipient?: str
       </p>
       {secondsLeft > 0 ? (
         <button className="primary" onClick={open}>
-          Swap real funds ({secondsLeft}s left)
+          Swap {funds} ({secondsLeft}s left)
         </button>
       ) : (
         <p className="error">The quote expired: get a new one.</p>
@@ -196,7 +196,12 @@ export function SwapCard(props: { session: Session; form: SwapForm; setForm: (fo
           </button>
         </div>
         {quote !== undefined && (
-          <QuoteResult quote={quote} recipient={form.recipient.trim() || blankRecipient(form, session)} open={() => void open(quote)} />
+          <QuoteResult
+            quote={quote}
+            recipient={form.recipient.trim() || blankRecipient(form, session)}
+            funds={fundsOf(session)}
+            open={() => void open(quote)}
+          />
         )}
       </fieldset>
       {view}

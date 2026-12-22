@@ -1,11 +1,13 @@
 // What the tabs share: the SDK client and the connected wallets.
 
 import type { ChainConfig, SubstrateSigner, TaoIntents } from "@tao.com/intents-sdk";
+import type { Network } from "./networks";
 import type { EvmWallet, SubstrateWallet } from "./wallets";
 
 export interface Session {
   intents: TaoIntents;
   chains: ChainConfig[];
+  network: Network;
   substrateRpc: string;
   evm?: EvmWallet;
   substrate?: SubstrateWallet;
@@ -27,3 +29,6 @@ export function subtensorOf(chains: ChainConfig[]): ChainConfig {
   if (chain === undefined) throw new Error("The SDK has no chain a Substrate account can use.");
   return chain;
 }
+
+/** What a button that sends a transaction says it moves. */
+export const fundsOf = ({ network }: Session) => (network.testnet ? "test funds" : "real funds");

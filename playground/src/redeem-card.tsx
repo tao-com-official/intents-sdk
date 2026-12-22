@@ -4,14 +4,15 @@ import type { CallOptions, WstRedeemEstimate } from "@tao.com/intents-sdk";
 import { useState } from "react";
 import { formatUnits, type Address } from "viem";
 
-import { DEFAULT_NETUID, optionalNumber, toWstAmount } from "./routes";
-import { evmOf, type Session } from "./session";
+import { optionalNumber, toWstAmount } from "./routes";
+import { evmOf, fundsOf, subtensorOf, type Session } from "./session";
 import { Json, required, Select, Text, useRun } from "./ui";
 
-const EMPTY = { vault: "wstTao", netuid: DEFAULT_NETUID, amount: "", slippage: "", receiver: "" };
+const EMPTY = { vault: "wstTao", netuid: "", amount: "", slippage: "", receiver: "" };
 type RedeemForm = typeof EMPTY;
 
-const toParams = (form: RedeemForm) => ({
+const toParams = (form: RedeemForm, { chains }: Session) => ({
+  chainId: subtensorOf(chains).id,
   vault: form.vault === "wstTao" ? ("wstTao" as const) : { netuid: Number(required(form.netuid, "a netuid")) },
   amount: toWstAmount(form.amount),
   slippageBps: optionalNumber(form.slippage),
@@ -43,17 +44,17 @@ function Estimate({ estimate }: { estimate: WstRedeemEstimate }) {
 
 export function RedeemCard({ session, onDone }: { session: Session; onDone: () => void }) {
   const { intents, evm } = session;
-  const [form, setForm] = useState(EMPTY);
+  const [form, setForm] = useState({ ...EMPTY, netuid: session.network.netuid });
   const [estimated, setEstimated] = useState<{ form: RedeemForm; estimate: WstRedeemEstimate }>();
   const [txHash, setTxHash] = useState<string>();
   const { busy, run, view } = useRun();
   // An estimate belongs to the form it was asked with.
   const estimate = estimated?.form === form ? estimated.estimate : undefined;
-  const preview = () => run(async ({ signal }) => setEstimated({ form, estimate: await intents.estimateWstRedeem({ ...toParams(form), signal }) }));
+  const preview = () => run(async ({ signal }) => setEstimated({ form, estimate: await intents.estimateWstRedeem({ ...toParams(form, session), signal }) }));
   const redeem = async (options: CallOptions) => {
     setTxHash(undefined);
     const receiver = (form.receiver.trim() || undefined) as Address | undefined;
-    const result = await intents.wstRedeem({ ...toParams(form), ...options, wallet: evmOf(session).provider, receiver });
+    const result = await intents.wstRedeem({ ...toParams(form, session), ...options, wallet: evmOf(session).provider, receiver });
     setTxHash(result.txHash);
     onDone();
   };
@@ -65,7 +66,7 @@ export function RedeemCard({ session, onDone }: { session: Session; onDone: () =
         <div className="row">
           <button onClick={() => void preview()}>Estimate</button>
           <button className="primary" disabled={evm === undefined || estimate === undefined} onClick={() => void run(redeem)}>
-            Redeem real funds
+            Redeem {fundsOf(session)}
           </button>
         </div>
       </fieldset>

@@ -1,6 +1,6 @@
 // The Orders card: every order opened or added here, watched until it settles.
 
-import { ETHEREUM, type ChainConfig, type Order, type OrderRef, type OrderStatus } from "@tao.com/intents-sdk";
+import type { ChainConfig, Order, OrderRef, OrderStatus } from "@tao.com/intents-sdk";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Hash } from "viem";
 
@@ -60,7 +60,7 @@ export function Orders(props: { session: Session; refs: OrderRef[]; add: (order:
   const { session, refs, add, remove, onSettled } = props;
   const { intents, chains } = session;
   const orders = useMemo(() => refs.map((ref) => intents.getOrder(ref)), [refs, intents]);
-  const [chainId, setChainId] = useState(String(ETHEREUM));
+  const [chainId, setChainId] = useState(String(session.network.chainIds[0]));
   const [hash, setHash] = useState("");
   const { busy, run, view } = useRun();
   return (
