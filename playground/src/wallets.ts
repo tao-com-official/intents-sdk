@@ -45,6 +45,16 @@ export async function connectEvm({ name, provider }: EvmOption): Promise<EvmWall
 
 // ---- Substrate -------------------------------------------------------------
 
+const FINNEY_GENESIS = "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03";
+
+/** The RPC is typed on the page and its genesis hash goes into what the wallet signs, so another chain's is refused. */
+async function connectFinney(provider: WsProvider): Promise<ApiPromise> {
+  const api = await ApiPromise.create({ provider, noInitWarn: true, throwOnConnect: true });
+  const genesis = api.genesisHash.toHex();
+  if (genesis !== FINNEY_GENESIS) throw new Error(`The Substrate RPC is not Bittensor mainnet (finney): its genesis hash is ${genesis}`);
+  return api;
+}
+
 // One connection per RPC for the page's lifetime.
 const apis = new Map<string, Promise<ApiPromise>>();
 
@@ -52,7 +62,7 @@ export function chainApi(rpc: string): Promise<ApiPromise> {
   let api = apis.get(rpc);
   if (api === undefined) {
     const provider = new WsProvider(rpc);
-    api = ApiPromise.create({ provider, noInitWarn: true, throwOnConnect: true });
+    api = connectFinney(provider);
     api.catch(() => {
       apis.delete(rpc);
       void provider.disconnect().catch(() => {});
