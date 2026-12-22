@@ -128,12 +128,18 @@ function useClient() {
   return { ...client, settings, apply, log };
 }
 
-function useOrderRefs() {
+/** The saved orders, and a counter that rises whenever balances may have moved. */
+function useOrders() {
   const [refs, setRefs] = useState<OrderRef[]>(() => load<OrderRef[]>("orders", []));
   useEffect(() => save("orders", refs), [refs]);
-  const add = (order: Order) => setRefs((all) => [order.toJSON(), ...all.filter((r) => r.orderId !== order.orderId)]);
+  const [refresh, setRefresh] = useState(0);
+  const changed = () => setRefresh((n) => n + 1);
+  const add = (order: Order) => {
+    setRefs((all) => [order.toJSON(), ...all.filter((r) => r.orderId !== order.orderId)]);
+    changed();
+  };
   const remove = (id: string) => setRefs((all) => all.filter((r) => r.orderId !== id));
-  return { refs, add, remove };
+  return { refs, add, remove, refresh, changed };
 }
 
 type Tab = keyof typeof TABS;
@@ -159,36 +165,38 @@ function Tabs({ tab, setTab, panels }: { tab: Tab; setTab: (tab: Tab) => void; p
   );
 }
 
-function App() {
-  const { intents, chains, invalid, settings, apply, log } = useClient();
-  const [evm, setEvm] = useState<EvmWallet>();
-  const [substrate, setSubstrate] = useState<SubstrateWallet>();
-  const [form, setForm] = useState<SwapForm>(EMPTY_FORM);
-  const [tab, setTab] = useState<Tab>("swap");
-  const [refresh, setRefresh] = useState(0);
-  const { refs, add, remove } = useOrderRefs();
-  const rpc = settings.substrateRpc;
-  const session: Session = { intents, chains, substrateRpc: rpc, evm, substrate };
-  const changed = () => setRefresh((n) => n + 1);
-  const addOrder = (order: Order) => {
-    add(order);
-    changed();
-  };
-  const payWithStake = (payer: SwapForm["payer"], { netuid, hotkey, amount }: Stake) => {
-    setTab("swap");
-    setForm(changeForm(form, { payer, originChainId: subtensorOf(chains).id, input: ALPHA, netuid: String(netuid), hotkey, amount }, chains));
-  };
-  const panels = {
-    swap: <SwapCard session={session} form={form} setForm={setForm} onOrder={addOrder} />,
-    redeem: <RedeemCard session={session} onDone={changed} />,
-    recover: <RecoverCard session={session} onDone={changed} />,
-  };
+function PageHeader() {
   return (
     <>
       <header>
         <h1>Intents SDK Playground</h1>
       </header>
       <p className="banner">Mainnet only: every swap here moves real funds.</p>
+    </>
+  );
+}
+
+function App() {
+  const { intents, chains, invalid, settings, apply, log } = useClient();
+  const [evm, setEvm] = useState<EvmWallet>();
+  const [substrate, setSubstrate] = useState<SubstrateWallet>();
+  const [form, setForm] = useState<SwapForm>(EMPTY_FORM);
+  const [tab, setTab] = useState<Tab>("swap");
+  const { refs, add, remove, refresh, changed } = useOrders();
+  const rpc = settings.substrateRpc;
+  const session: Session = { intents, chains, substrateRpc: rpc, evm, substrate };
+  const payWithStake = (payer: SwapForm["payer"], { netuid, hotkey, amount }: Stake) => {
+    setTab("swap");
+    setForm(changeForm(form, { payer, originChainId: subtensorOf(chains).id, input: ALPHA, netuid: String(netuid), hotkey, amount }, chains));
+  };
+  const panels = {
+    swap: <SwapCard session={session} form={form} setForm={setForm} onOrder={add} />,
+    redeem: <RedeemCard session={session} onDone={changed} />,
+    recover: <RecoverCard session={session} onDone={changed} />,
+  };
+  return (
+    <>
+      <PageHeader />
       <main className="grid">
         <div className="stack">
           <EvmCard wallet={evm} onWallet={setEvm} />
@@ -197,7 +205,7 @@ function App() {
         </div>
         <div className="stack">
           <Balances chains={chains} rpc={rpc} evm={evm?.address} coldkey={substrate?.address} refresh={refresh} onStake={payWithStake} />
-          <Orders session={session} refs={refs} add={addOrder} remove={remove} onSettled={changed} />
+          <Orders session={session} refs={refs} add={add} remove={remove} onSettled={changed} />
           <SettingsCard settings={settings} onSave={apply} />
           {invalid !== undefined && <pre className="error">Settings not applied: {invalid}</pre>}
         </div>
