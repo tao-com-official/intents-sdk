@@ -210,7 +210,8 @@ const final = await order.waitForSettlement({ signal, timeoutMs: 15 * 60_000 });
 ```
 
 Persist `order.toJSON()` (plain JSON) so tracking survives a page reload. It names the Intents contracts the order was
-opened on and is filled on, so tracking also survives a contract upgrade:
+opened on and is filled on, so tracking also survives a contract upgrade. References saved before 1.7.0 don't name
+them; the SDK then finds the contract that knows the order:
 
 ```ts
 localStorage.setItem("order", JSON.stringify(order));
@@ -498,6 +499,11 @@ list is refused, whatever order type it reports: the switch follows the listed a
 The V2 settlers (`TYPEHASH_V2`) take the same order with two delivery fields appended, which the SDK always leaves
 empty; their ABI is `intentsAbiV2`. Their Ethereum and Subtensor EVM addresses are listed, so an app on this version
 moves to V2 by itself when the Quoter starts naming them.
+
+An app that sets `chains[id].intents` or `settlerLookup: false` does **not** switch: it keeps opening orders on the
+address it was given, where they may no longer be filled after a migration. Remove both on mainnet unless you follow
+migrations yourself. An allowance given to the old contract doesn't carry over, so the first swap after a migration
+needs a new approval.
 
 ## Playground
 

@@ -72,7 +72,10 @@ export class SettlerRegistry {
    */
   async resolveQuoted(chain: ChainConfig, quoted: Address | undefined): Promise<SettlerChain> {
     if (!quoted || !this.#opts.lookup || this.#opts.pinned.has(chain.id)) return this.resolve(chain);
-    return { ...chain, intents: quoted, orderTypehash: this.#formatOf(chain, quoted) };
+    const orderTypehash = this.#formatOf(chain, quoted);
+    // A quote is newer than the cached lookup: remember its settler for the calls that have no quote.
+    this.#live.set(chain.id, Promise.resolve(quoted));
+    return { ...chain, intents: quoted, orderTypehash };
   }
 
   async #lookup(chain: ChainConfig): Promise<Address | undefined> {
@@ -108,6 +111,11 @@ export class SettlerRegistry {
 /** The order format of a listed settler. */
 export function knownFormatOf(chainId: number, address: Address): OrderTypehash | undefined {
   return (Object.keys(KNOWN_SETTLERS) as OrderTypehash[]).find((t) => KNOWN_SETTLERS[t][chainId]?.some((a) => sameAddress(a, address)));
+}
+
+/** Every listed settler of a chain, newest format first. */
+export function knownSettlersOf(chainId: number): Address[] {
+  return Object.values(KNOWN_SETTLERS).reverse().flatMap((byChain) => byChain[chainId] ?? []);
 }
 
 function sameAddress(a: Address, b: Address): boolean {

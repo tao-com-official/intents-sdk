@@ -177,7 +177,7 @@ describe("settler migration", () => {
       client.readContract.mock.calls.map(([a]) => a as { functionName: string; address: Address }).find((a) => a.functionName === fn)!.address;
     expect(readAt(origin.client, "orderStatus")).toBe(OLD_SETTLER);
     expect(readAt(dest.client, "fillRecords")).toBe(OLD_SETTLER_964);
-    expect(lookup).toHaveBeenCalledTimes(2); // one per chain, not per status check
+    expect(lookup).toHaveBeenCalledOnce(); // not per status check; the destination follows from the origin
   });
 
   it("asks again after a failed lookup only once the retry delay has passed", async () => {
@@ -319,6 +319,86 @@ describe("V2 settlers", () => {
         expect(readAt(dest.client, "fillRecords")).toBe(V2_964);
       }
     });
+  });
+
+  describe("a reference saved before 1.7.0, which names no settlers", () => {
+    const settlers = (t: typeof TYPEHASH_9737 | typeof TYPEHASH_V2) => ({ 1: KNOWN_SETTLERS[t][1]![0]!, 964: KNOWN_SETTLERS[t][964]![0]! });
+    const V1 = settlers(TYPEHASH_9737);
+    const V2 = settlers(TYPEHASH_V2);
+    const FILLED = `0x${"cd".repeat(32)}` as Hex;
+    const ZERO = `0x${"0".repeat(64)}` as Hex;
+
+    /** An order that exists only on `on`, for a client whose lookup names `live`. */
+    function tracked(from: 1 | 964, on: typeof V1, live: { 1?: Address; 964?: Address }, opts: { status?: number; filled?: boolean } = {}) {
+      const to = from === 1 ? 964 : 1;
+      const { sdk, origin, dest } = setup({ lookup: ({ originChainId }) => spender(live[Number(originChainId) as 1 | 964])() });
+      for (const [id, { client }] of [[1, origin], [964, dest]] as const) {
+        client.readContract.mockImplementation((async ({ functionName, address }: { functionName: string; address: Address }) => {
+          if (functionName === "orderStatus") return id === from && address === on[from] ? (opts.status ?? 1) : 0;
+          return id === to && address === on[to] && opts.filled ? FILLED : ZERO;
+        }) as never);
+      }
+      const ref = { orderId: `0x${"ab".repeat(32)}` as Hex, originChainId: from, destinationChainId: to, fillDeadline: NOW + 300 };
+      return { sdk, ref, reads: () => [origin, dest].flatMap(({ client }) => client.readContract.mock.calls).length };
+    }
+
+    it.each([1, 964] as const)("finds a V1 order opened on chain %i after the cutover", async (from) => {
+      const filled = tracked(from, V1, V2, { filled: true });
+      expect((await filled.sdk.getOrder(filled.ref).getStatus()).state).toBe("filled");
+      const refunded = tracked(from, V1, V2, { status: 3 });
+      expect((await refunded.sdk.getOrder(refunded.ref).getStatus()).state).toBe("refunded");
+      const open = tracked(from, V1, V2);
+      expect((await open.sdk.getOrder(open.ref).getStatus()).state).toBe("open");
+    });
+
+    it("sees the fill when the chains were looked up on different sides of the cutover", async () => {
+      const { sdk, ref } = tracked(1, V1, { 1: V1[1], 964: V2[964] }, { filled: true });
+      expect((await sdk.getOrder(ref).getStatus()).state).toBe("filled");
+    });
+
+    it("finds a V2 order after a rollback to V1", async () => {
+      const { sdk, ref } = tracked(1, V2, V1, { filled: true });
+      expect((await sdk.getOrder(ref).getStatus()).state).toBe("filled");
+    });
+
+    it("finds the destination from the origin settler when only that is named", async () => {
+      const { sdk, ref } = tracked(964, V1, V2, { filled: true });
+      expect((await sdk.getOrder({ ...ref, originSettler: V1[964] }).getStatus()).state).toBe("filled");
+    });
+
+    it("searches once per order", async () => {
+      const { sdk, ref, reads } = tracked(1, V1, V2);
+      const order = sdk.getOrder(ref);
+      await order.getStatus();
+      const before = reads();
+      await order.getStatus();
+      expect(reads() - before).toBe(2);
+    });
+
+    it("still reports an order no settler knows", async () => {
+      const { sdk, ref } = tracked(1, V1, V2, { status: 0 });
+      await expect(sdk.getOrder(ref).getStatus()).rejects.toMatchObject({ code: "ORDER_NOT_FOUND" });
+    });
+  });
+
+  it("returns the order on the settler it opened on when the receipt also holds another settler's", async () => {
+    const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const { sdk, origin } = setup({ quoted: NEW_SETTLER });
+    const log = (address: Address) => openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address });
+    origin.state.logs = [log(V2), log(NEW_SETTLER)];
+    const { order } = await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: mockWalletClient() as never });
+    expect(order.originSettler).toBe(NEW_SETTLER);
+  });
+
+  it("approves the settler of the last quote it opened, not the one looked up before the cutover", async () => {
+    const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const { sdk, origin } = setup({ lookup: spender(NEW_SETTLER), quoted: V2, settler: V2 });
+    const wallet = mockWalletClient();
+    await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: wallet as never });
+    origin.state.allowance = 0n;
+    await sdk.ensureApproval({ wallet: wallet as never, originChainId: 1, amount: "100" });
+    const approve = wallet.writeContract.mock.calls.map(([a]) => a as { functionName: string; args: unknown[] }).find((a) => a.functionName === "approve")!;
+    expect(approve.args[0]).toBe(V2);
   });
 
   it("recovers a V1 order from its transaction after the cutover", async () => {
