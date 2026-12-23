@@ -1,7 +1,9 @@
-import { decodeAbiParameters, encodeAbiParameters, zeroAddress, type Address } from "viem";
+import { ContractFunctionRevertedError, decodeAbiParameters, encodeAbiParameters, encodeErrorResult, zeroAddress, type Address, type Hex } from "viem";
 import { describe, expect, it, vi } from "vitest";
-import { KNOWN_SETTLERS, TaoIntents, TYPEHASH_16AE, TYPEHASH_9737, type TaoIntentsOptions } from "../src";
-import { inputOrderDataParams, inputOrderData9737Params } from "../src/abi";
+import { intentsAbiV2, KNOWN_SETTLERS, TaoIntents, TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2, type TaoIntentsOptions } from "../src";
+import { inputOrderDataParams, inputOrderData9737Params, inputOrderDataV2Params, subtensorDataParams } from "../src/abi";
+import { encodeTransferTao } from "../src/order-data";
+import { parseSubstrateAddress } from "../src/substrate";
 import { requestQuoteDeadlineMs } from "../src/quoter";
 import { ETH_INTENTS, jsonResponse, mockPublicClient, mockWalletClient, NOW, openLog, quoterBody, USER } from "./helpers";
 
@@ -24,19 +26,27 @@ function setup(opts: {
   /** `approvalSpender` on the user's own quote. */
   quoted?: Address;
   settler?: Address;
+  /** The destination settler its `Open` event names. */
+  destinationSettler?: Address;
   chains?: TaoIntentsOptions["chains"];
   now?: () => number;
+  /** What the origin settler reports as `ONCHAIN_ORDER_DATA_TYPEHASH`. */
+  typehash?: Hex;
+  /** The Quoter's answer to the user's own quote. */
+  quoteBody?: ReturnType<typeof quoterBody>;
+  allowance?: bigint;
 } = {}) {
   const origin = mockPublicClient({
-    allowance: 10n ** 12n,
-    logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address: opts.settler ?? NEW_SETTLER })],
+    typehash: opts.typehash,
+    allowance: opts.allowance ?? 10n ** 12n,
+    logs: [openLog({ fillDeadline: NOW + 300, destinationChainId: 964, address: opts.settler ?? NEW_SETTLER, destinationSettler: opts.destinationSettler })],
   });
   const dest = mockPublicClient();
   const lookup = vi.fn(opts.lookup ?? spender(NEW_SETTLER));
   // The lookup is the only quote asked for without a user.
   const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
     const body = JSON.parse(init.body as string);
-    return body.userAddress === undefined ? lookup(body) : jsonResponse({ ...quoterBody(), approvalSpender: opts.quoted });
+    return body.userAddress === undefined ? lookup(body) : jsonResponse({ ...(opts.quoteBody ?? quoterBody()), approvalSpender: opts.quoted });
   });
   const sdk = new TaoIntents({
     fetch: fetchMock as never,
@@ -241,5 +251,122 @@ describe("settler migration", () => {
       await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: wallet as never });
       expect(sentOrder(wallet).address).toBe(NEW_SETTLER);
     });
+  });
+});
+
+describe("V2 settlers", () => {
+  const V2_SETTLER: Address = "0x6666666666666666666666666666666666666666";
+  const v2 = { chains: { 1: { intents: V2_SETTLER, orderTypehash: TYPEHASH_V2 } }, settler: V2_SETTLER, typehash: TYPEHASH_V2 } as const;
+  const SS58 = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
+  const COLDKEY = parseSubstrateAddress(SS58)!.accountId;
+  const HOTKEY = `0x${"07".repeat(32)}` as Hex;
+
+  function withSubtensorData(subtensorData: Hex) {
+    const body = quoterBody();
+    body.quote.preview.outputs[0] = { ...body.quote.preview.outputs[0]!, subtensorData } as never;
+    return body;
+  }
+
+  it("opens in the V2 layout, with no delivery and the V2 ABI", async () => {
+    const { sdk, origin } = setup(v2);
+    const wallet = mockWalletClient();
+    await sdk.open({ quote: await sdk.getQuote({ ...QUOTE, refundTo: REFUND_TO }), wallet: wallet as never });
+    const { address, orderData } = sentOrder(wallet);
+    expect(address).toBe(V2_SETTLER);
+    const [d] = decodeAbiParameters(inputOrderDataV2Params, orderData);
+    expect(d).toMatchObject({ refundTo: REFUND_TO, deliveryBeneficiary: `0x${"0".repeat(64)}`, deliveryEid: 0 });
+    expect(encodeAbiParameters(inputOrderDataV2Params, [d])).toBe(orderData);
+    expect(origin.client.simulateContract.mock.calls.some(([a]) => (a as { abi: unknown }).abi === intentsAbiV2)).toBe(true);
+  });
+
+  it("switches to the listed V2 settler once the Quoter names it", async () => {
+    const MAINNET_V2: Address = "0x4D91988fedC92bf506d319f1A7b9B4Bc1a11E77D";
+    const { sdk } = setup({ lookup: spender(MAINNET_V2), settler: MAINNET_V2, typehash: TYPEHASH_V2 });
+    const wallet = mockWalletClient();
+    await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: wallet as never });
+    const { address, orderData } = sentOrder(wallet);
+    expect(address).toBe(MAINNET_V2);
+    expect(encodeAbiParameters(inputOrderDataV2Params, decodeAbiParameters(inputOrderDataV2Params, orderData))).toBe(orderData);
+  });
+
+  describe("on a client that looked V1 up before the cutover", () => {
+    const V2: Address = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const V2_964: Address = KNOWN_SETTLERS[TYPEHASH_V2][964]![0]!;
+    const V1_964: Address = KNOWN_SETTLERS[TYPEHASH_9737][964]![0]!;
+    const warm = { lookup: ({ originChainId }: { originChainId: string }) => spender(originChainId === "964" ? V1_964 : NEW_SETTLER)() };
+    const { user: _user, ...EXECUTE } = QUOTE;
+    const spenders = (wallet: ReturnType<typeof mockWalletClient>) =>
+      wallet.writeContract.mock.calls.map(([a]) => a as { functionName: string; args: unknown[] }).filter((a) => a.functionName === "approve").map((a) => a.args[0]);
+    const readAt = (client: ReturnType<typeof mockPublicClient>["client"], fn: string) =>
+      client.readContract.mock.calls.map(([a]) => a as { functionName: string; address: Address }).filter((a) => a.functionName === fn).at(-1)!.address;
+
+    it("approves only the V2 settler the quote names", async () => {
+      const { sdk, origin } = setup({ ...warm, quoted: V2, settler: V2, allowance: 0n });
+      const wallet = mockWalletClient();
+      // Once approved, `open` finds the allowance in place.
+      wallet.writeContract.mockImplementation(async () => { origin.state.allowance = 10n ** 12n; return `0x${"11".repeat(32)}` as Hex; });
+      await sdk.execute({ ...EXECUTE, wallet: wallet as never });
+      expect(spenders(wallet)).toEqual([V2]);
+      expect(sentOrder(wallet).address).toBe(V2);
+    });
+
+    it("tracks the order on the V2 pair it was opened on, also after a reload", async () => {
+      const { sdk, origin, dest } = setup({ ...warm, quoted: V2, settler: V2, destinationSettler: V2_964 });
+      const { order } = await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: mockWalletClient() as never });
+      for (const o of [order, sdk.getOrder(JSON.parse(JSON.stringify(order)))]) {
+        await o.getStatus();
+        expect(readAt(origin.client, "orderStatus")).toBe(V2);
+        expect(readAt(dest.client, "fillRecords")).toBe(V2_964);
+      }
+    });
+  });
+
+  it("recovers a V1 order from its transaction after the cutover", async () => {
+    const { sdk } = setup({ lookup: spender(KNOWN_SETTLERS[TYPEHASH_V2][1]![0]), settler: NEW_SETTLER });
+    expect((await sdk.getOrderByTransaction(1, `0x${"11".repeat(32)}`)).originSettler).toBe(NEW_SETTLER);
+  });
+
+  it("refuses a wrong order type or `refundTo` before asking for an approval", async () => {
+    const wallet = mockWalletClient();
+    const wrong = setup({ typehash: TYPEHASH_V2, allowance: 0n });
+    await expect(wrong.sdk.open({ quote: await wrong.sdk.getQuote(QUOTE), wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const self = setup({ quoted: V2, allowance: 0n });
+    const quote = await self.sdk.getQuote({ ...QUOTE, refundTo: V2 });
+    await expect(self.sdk.open({ quote, wallet: wallet as never })).rejects.toMatchObject({ code: "INVALID_PARAMS" });
+    expect(wallet.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("explains a revert only V2 raises", async () => {
+    const { sdk, origin } = setup(v2);
+    const data = encodeErrorResult({ abi: intentsAbiV2, errorName: "FullSettler__SwapInputNotFullySpent" });
+    origin.state.simulateError = new ContractFunctionRevertedError({ abi: intentsAbiV2, functionName: "open", data });
+    await expect(sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: mockWalletClient() as never })).rejects.toMatchObject({
+      code: "CONTRACT_REVERT",
+      errorName: "FullSettler__SwapInputNotFullySpent",
+      message: expect.stringContaining("ran out of liquidity"),
+    });
+  });
+
+  it("refuses root stake (SN0), which V2 reverts on, before asking for an approval", async () => {
+    const alpha = encodeAbiParameters(subtensorDataParams, [
+      { operationType: 1, netuid: 0, delegatorHotkey: HOTKEY, recipientColdkey: COLDKEY, amount: 5_000_000_000n },
+    ]);
+    const { sdk } = setup({ ...v2, quoteBody: withSubtensorData(alpha), allowance: 0n });
+    const params = { ...QUOTE, outputToken: "SN0", recipient: SS58, alphaHotkey: HOTKEY };
+    const wallet = mockWalletClient();
+    await expect(sdk.open({ quote: await sdk.getQuote(params), wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    const { user: _user, ...executeParams } = params;
+    await expect(sdk.execute({ ...executeParams, wallet: wallet as never })).rejects.toMatchObject({ code: "UNSUPPORTED_ROUTE" });
+    expect(wallet.writeContract).not.toHaveBeenCalled();
+  });
+
+  it("refuses Quoter Subtensor data longer than one SubtensorData, which V2 reverts on", async () => {
+    const padded = `${encodeTransferTao(COLDKEY, 1n)}${"00".repeat(32)}` as Hex;
+    const { sdk } = setup({ ...v2, quoteBody: withSubtensorData(padded) });
+    const quote = await sdk.getQuote({ ...QUOTE, recipient: SS58 });
+    const wallet = mockWalletClient();
+    await expect(sdk.open({ quote, wallet: wallet as never })).rejects.toMatchObject({ code: "QUOTER_ERROR" });
+    expect(wallet.writeContract.mock.calls.some(([a]) => (a as { functionName: string }).functionName === "open")).toBe(false);
   });
 });

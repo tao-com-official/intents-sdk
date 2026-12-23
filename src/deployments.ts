@@ -1,5 +1,5 @@
 import type { Address } from "viem";
-import { TYPEHASH_16AE, TYPEHASH_9737, type OrderTypehash } from "./abi";
+import { TYPEHASH_16AE, TYPEHASH_9737, TYPEHASH_V2, type OrderTypehash } from "./abi";
 import type { ChainConfig } from "./config";
 import { UnsupportedRouteError } from "./errors";
 
@@ -17,6 +17,10 @@ export const KNOWN_SETTLERS: Readonly<Record<OrderTypehash, Readonly<Record<numb
   [TYPEHASH_9737]: {
     1: ["0x1252456515616DE1cFF3bc0a15CCF3b85Bf9294B"],
     964: ["0x2D3f088b124364C0002748dB5D0A30e82512efea"],
+  },
+  [TYPEHASH_V2]: {
+    1: ["0x4D91988fedC92bf506d319f1A7b9B4Bc1a11E77D"],
+    964: ["0x511451c78B26C23DB3DeaD3922c6EEc831082A9A"],
   },
 });
 
@@ -91,15 +95,19 @@ export class SettlerRegistry {
   }
 
   #formatOf(chain: ChainConfig, address: Address): OrderTypehash {
-    for (const typehash of Object.keys(KNOWN_SETTLERS) as OrderTypehash[]) {
-      if (KNOWN_SETTLERS[typehash][chain.id]?.some((a) => sameAddress(a, address))) return typehash;
-    }
+    const known = knownFormatOf(chain.id, address);
+    if (known) return known;
     // Only for the address the caller configured: a Quoter-named address must be one the SDK lists.
     if (chain.orderTypehash && sameAddress(address, chain.intents)) return chain.orderTypehash;
     throw new UnsupportedRouteError(
       `The Intents contract on ${chain.name} (${address}) is not one this SDK version knows how to encode orders for. Update @tao.com/intents-sdk, or set \`chains[${chain.id}].intents\` and \`orderTypehash\` if you deployed it yourself.`,
     );
   }
+}
+
+/** The order format of a listed settler. */
+export function knownFormatOf(chainId: number, address: Address): OrderTypehash | undefined {
+  return (Object.keys(KNOWN_SETTLERS) as OrderTypehash[]).find((t) => KNOWN_SETTLERS[t][chainId]?.some((a) => sameAddress(a, address)));
 }
 
 function sameAddress(a: Address, b: Address): boolean {

@@ -6,7 +6,7 @@ import { STAKING_PRECOMPILE, stakingAbi } from "../src/alpha";
 import { DEFAULT_CHAINS } from "../src/config";
 import { alphaSellLeavingSlack, buildEvmCallBatch, buildEvmCallTransferBatch, evmAddressOfAccountId } from "../src/evm-call";
 import { encodeSs58 } from "../src/substrate";
-import { jsonResponse, MIRROR_COLDKEY, mockPublicClient, mockWalletClient, NOW, ORDER_ID, quoterBody, USER, type MockChainState } from "./helpers";
+import { jsonResponse, MIRROR_COLDKEY, mockPublicClient, mockWalletClient, NOW, openLog, ORDER_ID, quoterBody, USER, type MockChainState } from "./helpers";
 
 const INTENTS: Address = DEFAULT_CHAINS[964]!.intents;
 const USDC_964: Address = DEFAULT_CHAINS[964]!.usdc;
@@ -249,6 +249,14 @@ describe("open from a Substrate account", () => {
     expect(result.order.openTxHash).toBeUndefined();
     expect(steps.map((s) => s.step)).toEqual(expect.arrayContaining(["swap-quoted", "awaiting-signature", "substrate-submitted", "substrate-confirmed"]));
     expect(steps.find((s) => s.step === "substrate-confirmed")).toMatchObject({ orderId: ORDER_ID });
+  });
+
+  it("keeps the settlers the `Open` event names on the order", async () => {
+    const { sdk } = setup();
+    const { address, topics, data } = openLog({ fillDeadline: NOW + 300, destinationChainId: 1, address: INTENTS, destinationSettler: RECIPIENT });
+    const { signer } = fakeSigner({ events: [{ section: "evm", method: "Log", data: [{ address, topics, data }] }] as never });
+    const { order } = await sdk.open({ quote: await sdk.getQuote({ ...nativeParams, amount: "1" }), substrate: signer });
+    expect(order.toJSON()).toMatchObject({ originSettler: INTENTS, destinationSettler: RECIPIENT });
   });
 
   it("opens an alpha intent: stake move, approval, open", async () => {
