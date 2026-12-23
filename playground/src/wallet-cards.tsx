@@ -1,6 +1,7 @@
 // The two wallet cards.
 
 import { useEffect, useState } from "react";
+import type { SubstrateRpc } from "./networks";
 import { useRun } from "./ui";
 import { connectEvm, discoverEvm, extensionWallets, installedExtensions, seedWallet, type EvmOption, type EvmWallet, type SubstrateWallet } from "./wallets";
 
@@ -43,7 +44,7 @@ export function EvmCard({ wallet, onWallet }: { wallet?: EvmWallet; onWallet: (w
 }
 
 interface SubstrateProps {
-  rpc: string;
+  rpc: SubstrateRpc;
   onWallet: (wallet?: SubstrateWallet) => void;
 }
 
@@ -116,7 +117,7 @@ function MnemonicForm({ rpc, onWallet }: SubstrateProps) {
   return (
     <details>
       <summary>Use a mnemonic</summary>
-      <p className="error">This is mainnet: use a throwaway wallet only.</p>
+      <p className="error">Use a throwaway wallet only.</p>
       <form
         className="row"
         onSubmit={(e) => {

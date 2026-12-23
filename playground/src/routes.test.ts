@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_CHAINS } from "../../src";
-import { ALPHA, changeForm, EMPTY_FORM, inputsOf, outputsOf, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
+import { DEFAULT_CHAINS, TaoIntents, TYPEHASH_V2, type ChainConfig } from "../../src";
+import { assertGenesis, EMPTY_SETTINGS, NETWORKS, storageKey, toSettings } from "./networks";
+import { ALPHA, changeForm, inputsOf, outputsOf, startForm, toQuoteParams, toSendOptions, toWstAmount } from "./routes";
 
 const chains = Object.values(DEFAULT_CHAINS);
+const EMPTY_FORM = startForm(NETWORKS.mainnet);
 const evm = "0x1111111111111111111111111111111111111111" as const;
 const coldkey = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY";
 const wallets = { evm, coldkey };
@@ -60,5 +62,34 @@ describe("playground routes", () => {
   it("refuses amounts that would weaken a guard instead of rounding them", () => {
     for (const bad of ["", "-1", "1e3", "1,5", "abc"]) expect(() => toWstAmount(bad)).toThrow(/not an amount/);
     expect(() => toSendOptions({ ...EMPTY_FORM, output: "USDC", minOutput: "1.0000001" }, chains)).toThrow(/more than 6 decimals/);
+  });
+
+  it("configures testnet to offer what mainnet does, on its own chains and settlers", () => {
+    const { chains: overrides, chainIds } = NETWORKS.testnet;
+    const testnet = new TaoIntents({ chains: overrides }).getChains().filter((c) => chainIds.includes(c.id));
+    expect(testnet.map((c) => c.id)).toEqual([945, 11155111]);
+    expect(testnet.every((c) => c.orderTypehash === TYPEHASH_V2)).toBe(true);
+    const [subtensor, sepolia] = testnet as [ChainConfig, ChainConfig];
+    expect(inputsOf(sepolia, "evm")).toEqual(inputsOf(DEFAULT_CHAINS[1]!, "evm"));
+    expect(outputsOf(subtensor)).toEqual(outputsOf(DEFAULT_CHAINS[964]!));
+    expect(inputsOf(subtensor, "substrate")).toEqual(["TAO", ALPHA]);
+    const mainnet = JSON.stringify(DEFAULT_CHAINS).toLowerCase();
+    for (const chain of testnet) {
+      expect(mainnet).not.toContain(chain.intents.toLowerCase());
+      expect(mainnet).not.toContain(chain.usdc.toLowerCase());
+    }
+  });
+
+  it("keeps testnet storage apart and mainnet's as it was before testnet", () => {
+    expect(storageKey("orders", NETWORKS.mainnet)).toBe("orders");
+    expect(storageKey("orders", NETWORKS.testnet)).toBe("orders.testnet");
+    expect(toSettings({ ethereumRpc: "https://old" })).toEqual({ ...EMPTY_SETTINGS, evmRpc: "https://old" });
+    expect(toSettings({ ethereumRpc: "https://old", evmRpc: "" })).toEqual(EMPTY_SETTINGS);
+  });
+
+  it("refuses a Substrate RPC of another network", () => {
+    const { substrateRpc: url, genesis } = NETWORKS.testnet;
+    expect(() => assertGenesis({ url, genesis }, genesis)).not.toThrow();
+    expect(() => assertGenesis({ url, genesis }, NETWORKS.mainnet.genesis)).toThrow("not the selected network");
   });
 });

@@ -4,7 +4,6 @@ import type { CallOptions } from "@tao.com/intents-sdk";
 import { useState } from "react";
 import type { Address } from "viem";
 
-import { DEFAULT_NETUID } from "./routes";
 import { substrateSignerOf, subtensorOf, type Session } from "./session";
 import { Json, required, Select, Text, useRun } from "./ui";
 
@@ -36,7 +35,7 @@ function RefundForm({ session, recover }: Props) {
 }
 
 function StakeForm({ session, recover }: Props) {
-  const [netuid, setNetuid] = useState(DEFAULT_NETUID);
+  const [netuid, setNetuid] = useState(session.network.netuid);
   const [hotkey, setHotkey] = useState("");
   const send = () =>
     recover(async (options) => {

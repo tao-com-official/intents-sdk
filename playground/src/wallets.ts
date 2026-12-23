@@ -5,6 +5,8 @@ import { ApiPromise, Keyring, WsProvider } from "@polkadot/api";
 import { polkadotSigner, type Eip1193Provider, type SubstrateSigner } from "@tao.com/intents-sdk";
 import { getAddress, type Address } from "viem";
 
+import { assertGenesis, type SubstrateRpc } from "./networks";
+
 // ---- EVM -------------------------------------------------------------------
 
 export type EvmProvider = Eip1193Provider & {
@@ -45,29 +47,26 @@ export async function connectEvm({ name, provider }: EvmOption): Promise<EvmWall
 
 // ---- Substrate -------------------------------------------------------------
 
-const FINNEY_GENESIS = "0x2f0555cc76fc2840a25a6ea3b9637146806f1f44b090c175ffde2a7e5ab36c03";
-
-/** The RPC is typed on the page and its genesis hash goes into what the wallet signs, so another chain's is refused. */
-async function connectFinney(provider: WsProvider): Promise<ApiPromise> {
+async function connect(rpc: SubstrateRpc, provider: WsProvider): Promise<ApiPromise> {
   const api = await ApiPromise.create({ provider, noInitWarn: true, throwOnConnect: true });
-  const genesis = api.genesisHash.toHex();
-  if (genesis !== FINNEY_GENESIS) throw new Error(`The Substrate RPC is not Bittensor mainnet (finney): its genesis hash is ${genesis}`);
+  assertGenesis(rpc, api.genesisHash.toHex());
   return api;
 }
 
-// One connection per RPC for the page's lifetime.
+// One connection per RPC and network for the page's lifetime.
 const apis = new Map<string, Promise<ApiPromise>>();
 
-export function chainApi(rpc: string): Promise<ApiPromise> {
-  let api = apis.get(rpc);
+export function chainApi(rpc: SubstrateRpc): Promise<ApiPromise> {
+  const key = `${rpc.genesis} ${rpc.url}`;
+  let api = apis.get(key);
   if (api === undefined) {
-    const provider = new WsProvider(rpc);
-    api = connectFinney(provider);
+    const provider = new WsProvider(rpc.url);
+    api = connect(rpc, provider);
     api.catch(() => {
-      apis.delete(rpc);
+      apis.delete(key);
       void provider.disconnect().catch(() => {});
     });
-    apis.set(rpc, api);
+    apis.set(key, api);
   }
   return api;
 }
@@ -75,11 +74,11 @@ export function chainApi(rpc: string): Promise<ApiPromise> {
 export interface SubstrateWallet {
   name: string;
   address: string;
-  signer: (rpc: string) => Promise<SubstrateSigner>;
+  signer: (rpc: SubstrateRpc) => Promise<SubstrateSigner>;
 }
 
 /** A BIP39 mnemonic, kept only in this closure: never stored, never logged. */
-export async function seedWallet(phrase: string, rpc: string): Promise<SubstrateWallet> {
+export async function seedWallet(phrase: string, rpc: SubstrateRpc): Promise<SubstrateWallet> {
   const words = phrase.trim().split(/\s+/);
   // The keyring would silently turn any other short text into an account of its own.
   if (![12, 15, 18, 21, 24].includes(words.length)) throw new Error("Not a BIP39 mnemonic: expected 12 to 24 words");
@@ -88,7 +87,7 @@ export async function seedWallet(phrase: string, rpc: string): Promise<Substrate
   return {
     name: "mnemonic",
     address: pair.address,
-    signer: async (url) => polkadotSigner({ api: await chainApi(url), account: pair }),
+    signer: async (used) => polkadotSigner({ api: await chainApi(used), account: pair }),
   };
 }
 

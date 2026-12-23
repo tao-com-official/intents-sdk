@@ -1,7 +1,7 @@
 // Shared pieces of the page: storage, error text, inputs and the runner of SDK actions.
 
 import { isTaoIntentsError, type CallOptions, type ProgressEvent } from "@tao.com/intents-sdk";
-import { useRef, useState } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 
 // Per-viewer conveniences only: settings and order references. The mnemonic is never stored.
 export function load<T>(key: string, fallback: T): T {
@@ -46,11 +46,11 @@ export function Text(props: { label: string; value: string; set: (v: string) => 
   );
 }
 
-export function Select(props: { label: string; value: string; set: (v: string) => void; options: Array<[value: string, label: string]> }) {
+export function Select(props: { label: string; value: string; set: (v: string) => void; options: Array<[value: string, label: string]>; disabled?: boolean }) {
   return (
     <label className="field">
       <span>{props.label}</span>
-      <select value={props.value} onChange={(e) => props.set(e.target.value)}>
+      <select value={props.value} disabled={props.disabled} onChange={(e) => props.set(e.target.value)}>
         {props.options.map(([value, label]) => (
           <option key={value} value={value}>
             {label}
@@ -61,6 +61,19 @@ export function Select(props: { label: string; value: string; set: (v: string) =
   );
 }
 
+let running = 0;
+const listeners = new Set<() => void>();
+function countRunning(change: 1 | -1) {
+  running += change;
+  for (const listener of listeners) listener();
+}
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+/** Whether any card's action is running. */
+export const useAnyRunning = () => useSyncExternalStore(subscribe, () => running > 0);
+
 /** One run of an SDK action: busy flag, its progress events, error, and a way to stop waiting. */
 export function useRun() {
   const [busy, setBusy] = useState(false);
@@ -70,6 +83,7 @@ export function useRun() {
   const run = async (action: (options: Required<CallOptions>) => Promise<void>) => {
     controller.current = new AbortController();
     setBusy(true);
+    countRunning(1);
     setError(undefined);
     setSteps([]);
     try {
@@ -78,6 +92,7 @@ export function useRun() {
       setError(errorText(e));
     } finally {
       setBusy(false);
+      countRunning(-1);
     }
   };
   const view = <RunView busy={busy} steps={steps} error={error} stop={() => controller.current?.abort()} />;
