@@ -390,15 +390,16 @@ describe("V2 settlers", () => {
     expect(order.originSettler).toBe(NEW_SETTLER);
   });
 
-  it("approves the settler of the last quote it opened, not the one looked up before the cutover", async () => {
+  it("approves the settler the newest quote names, not the one looked up before the cutover or an older quote's", async () => {
     const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
-    const { sdk, origin } = setup({ lookup: spender(NEW_SETTLER), quoted: V2, settler: V2 });
+    const { sdk } = setup({ lookup: spender(NEW_SETTLER), quoted: V2, settler: V2, allowance: 0n });
     const wallet = mockWalletClient();
-    await sdk.open({ quote: await sdk.getQuote(QUOTE), wallet: wallet as never });
-    origin.state.allowance = 0n;
+    const quote = await sdk.getQuote(QUOTE);
+    // An expired quote from before the cutover changes nothing.
+    await expect(sdk.open({ quote: { ...quote, settler: NEW_SETTLER, validUntil: NOW - 1 }, wallet: wallet as never })).rejects.toMatchObject({ code: "QUOTE_EXPIRED" });
     await sdk.ensureApproval({ wallet: wallet as never, originChainId: 1, amount: "100" });
-    const approve = wallet.writeContract.mock.calls.map(([a]) => a as { functionName: string; args: unknown[] }).find((a) => a.functionName === "approve")!;
-    expect(approve.args[0]).toBe(V2);
+    const approvals = wallet.writeContract.mock.calls.map(([a]) => a as { functionName: string; args: unknown[] }).filter((a) => a.functionName === "approve");
+    expect(approvals.map((a) => a.args[0])).toEqual([V2]);
   });
 
   it("recovers a V1 order from its transaction after the cutover", async () => {

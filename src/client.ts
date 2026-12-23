@@ -615,6 +615,8 @@ export class TaoIntents {
         subtensorData: resolveAlphaInputData(response.quote.preview.inputs[0]?.subtensorData, alphaIn, inputAmount),
       };
     }
+    const settler = settlerOf(response);
+    this.#settlers.remember(origin.id, settler);
     return {
       originChainId: origin.id,
       destinationChainId: destination.id,
@@ -623,7 +625,7 @@ export class TaoIntents {
       inputKind: input.kind,
       alphaInput,
       swapRoute: response.route,
-      settler: settlerOf(response),
+      settler,
       inputAmount,
       inputAmountFormatted: formatUnits(inputAmount, inputToken.decimals),
       outputAmount,

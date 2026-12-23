@@ -72,10 +72,14 @@ export class SettlerRegistry {
    */
   async resolveQuoted(chain: ChainConfig, quoted: Address | undefined): Promise<SettlerChain> {
     if (!quoted || !this.#opts.lookup || this.#opts.pinned.has(chain.id)) return this.resolve(chain);
-    const orderTypehash = this.#formatOf(chain, quoted);
-    // A quote is newer than the cached lookup: remember its settler for the calls that have no quote.
-    this.#live.set(chain.id, Promise.resolve(quoted));
-    return { ...chain, intents: quoted, orderTypehash };
+    return { ...chain, intents: quoted, orderTypehash: this.#formatOf(chain, quoted) };
+  }
+
+  /** Remember the settler a quote that just arrived names, for the calls that have no quote: it is newer than the lookup. */
+  remember(chainId: number, quoted: Address | undefined): void {
+    if (quoted && this.#opts.lookup && !this.#opts.pinned.has(chainId) && knownFormatOf(chainId, quoted)) {
+      this.#live.set(chainId, Promise.resolve(quoted));
+    }
   }
 
   async #lookup(chain: ChainConfig): Promise<Address | undefined> {
