@@ -139,7 +139,9 @@ export class Order {
         break;
       }
     }
-    const format = origin && knownFormatOf(this.originChainId, origin);
+    // A destination the caller deployed (e.g. on a fork) isn't in the table: use it as configured.
+    const customDestination = !knownFormatOf(this.destinationChainId, this.#ctx.getChainConfig(this.destinationChainId).intents);
+    const format = origin && !customDestination ? knownFormatOf(this.originChainId, origin) : undefined;
     const destination =
       this.destinationSettler ??
       (format && KNOWN_SETTLERS[format][this.destinationChainId]?.[0]) ??

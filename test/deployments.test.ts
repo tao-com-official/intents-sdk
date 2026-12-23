@@ -402,6 +402,22 @@ describe("V2 settlers", () => {
     expect(approvals.map((a) => a.args[0])).toEqual([V2]);
   });
 
+  it("approves the settler a quote names right after a failed lookup", async () => {
+    const V2 = KNOWN_SETTLERS[TYPEHASH_V2][1]![0]!;
+    const { sdk } = setup({ lookup: spender(undefined, 400), quoted: V2, allowance: 0n });
+    const wallet = mockWalletClient();
+    await sdk.getQuote(QUOTE);
+    await sdk.ensureApproval({ wallet: wallet as never, originChainId: 1, amount: "100" });
+    expect((wallet.writeContract.mock.calls[0]![0] as { args: unknown[] }).args[0]).toBe(V2);
+  });
+
+  it("tracks a fill on a destination settler set by hand", async () => {
+    const custom: Address = "0x5555555555555555555555555555555555555555";
+    const { sdk, dest } = setup({ chains: { 964: { intents: custom, orderTypehash: TYPEHASH_9737 } } });
+    await sdk.getOrder({ orderId: `0x${"ab".repeat(32)}`, originChainId: 1, destinationChainId: 964, fillDeadline: NOW + 300 }).getStatus();
+    expect(dest.client.readContract).toHaveBeenCalledWith(expect.objectContaining({ functionName: "fillRecords", address: custom }));
+  });
+
   it("recovers a V1 order from its transaction after the cutover", async () => {
     const { sdk } = setup({ lookup: spender(KNOWN_SETTLERS[TYPEHASH_V2][1]![0]), settler: NEW_SETTLER });
     expect((await sdk.getOrderByTransaction(1, `0x${"11".repeat(32)}`)).originSettler).toBe(NEW_SETTLER);

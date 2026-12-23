@@ -79,6 +79,7 @@ export class SettlerRegistry {
   remember(chainId: number, quoted: Address | undefined): void {
     if (quoted && this.#opts.lookup && !this.#opts.pinned.has(chainId) && knownFormatOf(chainId, quoted)) {
       this.#live.set(chainId, Promise.resolve(quoted));
+      this.#failedAt.delete(chainId);
     }
   }
 

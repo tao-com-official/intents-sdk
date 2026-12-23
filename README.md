@@ -503,7 +503,8 @@ moves to V2 by itself when the Quoter starts naming them.
 An app that sets `chains[id].intents` or `settlerLookup: false` does **not** switch: it keeps opening orders on the
 address it was given, where they may no longer be filled after a migration. Remove both on mainnet unless you follow
 migrations yourself. An allowance given to the old contract doesn't carry over, so the first swap after a migration
-needs a new approval.
+needs a new approval. Every quote refreshes the contract the SDK remembers for `ensureApproval`; in an app left open across
+a migration, an `ensureApproval` made before its next quote can still approve the old one.
 
 ## Playground
 
