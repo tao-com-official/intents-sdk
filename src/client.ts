@@ -615,6 +615,8 @@ export class TaoIntents {
         subtensorData: resolveAlphaInputData(response.quote.preview.inputs[0]?.subtensorData, alphaIn, inputAmount),
       };
     }
+    const settler = settlerOf(response);
+    this.#settlers.remember(origin.id, settler);
     return {
       originChainId: origin.id,
       destinationChainId: destination.id,
@@ -623,7 +625,7 @@ export class TaoIntents {
       inputKind: input.kind,
       alphaInput,
       swapRoute: response.route,
-      settler: settlerOf(response),
+      settler,
       inputAmount,
       inputAmountFormatted: formatUnits(inputAmount, inputToken.decimals),
       outputAmount,
@@ -1717,7 +1719,10 @@ export class TaoIntents {
     txHash: Hash,
   ): OrderRef {
     const events = parseEventLogs({ abi: intentsAbi, eventName: "Open", logs });
-    const open = events.find((e) => e.address.toLowerCase() === origin.intents.toLowerCase() || knownFormatOf(origin.id, e.address));
+    // A batched transaction can hold orders on several settlers: the one `origin` names comes first.
+    const open =
+      events.find((e) => e.address.toLowerCase() === origin.intents.toLowerCase()) ??
+      events.find((e) => knownFormatOf(origin.id, e.address));
     if (!open) {
       throw new OrderNotFoundError(`No Open event from the Intents contract found in transaction ${txHash}.`);
     }

@@ -311,7 +311,7 @@ export function readOpenedOrder(events: readonly SubstrateEvent[], settler: Addr
         const { args } = decodeEventLog({ abi: intentsAbi, eventName: "Open", topics: log.topics as [Hex, Hex], data: log.data as Hex });
         return { orderId, destinationSettler: destinationSettlerOf(args.resolvedOrder) };
       } catch {
-        // The order is open either way; without the event's data it is tracked on the contract the chain runs now.
+        // The order is open either way; without the event's data the destination follows from the origin settler.
         return { orderId };
       }
     }

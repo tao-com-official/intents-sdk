@@ -1,6 +1,7 @@
 import type { Address, Hash, Hex, PublicClient } from "viem";
 import { intentsAbi, ORDER_STATUS_REFUNDED, ZERO_HASH } from "./abi";
 import type { ChainConfig } from "./config";
+import { KNOWN_SETTLERS, knownFormatOf, knownSettlersOf } from "./deployments";
 import { AbortedError, OrderNotFoundError, TimeoutError } from "./errors";
 
 /**
@@ -26,7 +27,7 @@ export interface OrderRef {
   destinationChainId: number;
   fillDeadline: number;
   openTxHash?: Hash;
-  /** The Intents contracts the order was opened on and is filled on. Absent: the ones the chains run now. */
+  /** The Intents contracts the order was opened on and is filled on. Absent (saved before 1.7.0): found on chain. */
   originSettler?: Address;
   destinationSettler?: Address;
 }
@@ -62,6 +63,8 @@ export class Order {
   readonly originSettler: Address | undefined;
   readonly destinationSettler: Address | undefined;
   readonly #ctx: OrderContext;
+  /** The settlers found for a reference that doesn't name both. */
+  #found: { origin: Address; destination: Address } | undefined;
 
   constructor(ref: OrderRef, ctx: OrderContext) {
     this.orderId = ref.orderId;
@@ -92,12 +95,9 @@ export class Order {
     return this.openTxHash && base ? `${base}/tx/${this.openTxHash}` : undefined;
   }
 
-  /** One-shot status check (two RPC reads). */
+  /** One-shot status check (two RPC reads, plus finding the contracts once for a reference that doesn't name them). */
   async getStatus(): Promise<OrderStatus> {
-    const [originSettler, destinationSettler] = await Promise.all([
-      this.originSettler ?? this.#ctx.getSettler(this.originChainId),
-      this.destinationSettler ?? this.#ctx.getSettler(this.destinationChainId),
-    ]);
+    const { origin: originSettler, destination: destinationSettler } = await this.#settlers();
 
     const [fillRecord, originStatus] = await Promise.all([
       this.#ctx.getPublicClient(this.destinationChainId).readContract({
@@ -106,15 +106,49 @@ export class Order {
         functionName: "fillRecords",
         args: [this.orderId],
       }),
-      this.#ctx.getPublicClient(this.originChainId).readContract({
-        address: originSettler,
-        abi: intentsAbi,
-        functionName: "orderStatus",
-        args: [this.orderId],
-      }),
+      this.#originStatus(originSettler),
     ]);
 
     return { orderId: this.orderId, fillDeadline: this.fillDeadline, ...this.#resolveState(fillRecord, originStatus) };
+  }
+
+  #originStatus(settler: Address): Promise<number> {
+    return this.#ctx.getPublicClient(this.originChainId).readContract({
+      address: settler,
+      abi: intentsAbi,
+      functionName: "orderStatus",
+      args: [this.orderId],
+    });
+  }
+
+  /**
+   * The contracts this order lives on. A reference saved before 1.7.0 doesn't name them, and the chains may have
+   * moved to newer ones since, so the origin settler is the one that knows the order id. An order is filled on the
+   * settler of the same generation, so the destination follows from the origin.
+   */
+  async #settlers(): Promise<{ origin: Address; destination: Address }> {
+    if (this.originSettler && this.destinationSettler) return { origin: this.originSettler, destination: this.destinationSettler };
+    if (this.#found) return this.#found;
+
+    const live = this.originSettler ?? (await this.#ctx.getSettler(this.originChainId));
+    let origin = this.originSettler;
+    if (!origin) {
+      for (const candidate of new Set([live, ...knownSettlersOf(this.originChainId)])) {
+        if ((await this.#originStatus(candidate)) === 0) continue;
+        origin = candidate;
+        break;
+      }
+    }
+    // A destination the caller deployed (e.g. on a fork) isn't in the table: use it as configured.
+    const customDestination = !knownFormatOf(this.destinationChainId, this.#ctx.getChainConfig(this.destinationChainId).intents);
+    const format = origin && !customDestination ? knownFormatOf(this.originChainId, origin) : undefined;
+    const destination =
+      this.destinationSettler ??
+      (format && KNOWN_SETTLERS[format][this.destinationChainId]?.[0]) ??
+      (await this.#ctx.getSettler(this.destinationChainId));
+    // Not found yet can be an RPC node lagging behind: only a found order is remembered.
+    if (!origin) return { origin: live, destination };
+    return (this.#found = { origin, destination });
   }
 
   #resolveState(fillRecord: Hex, originStatus: number): { state: OrderState; isFinal: boolean } {
