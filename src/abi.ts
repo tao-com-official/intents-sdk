@@ -35,8 +35,11 @@ export const TYPEHASH_16AE = "0x16ae6d72c870b510827ad4194540bb76d6a1f82d9d78806f
 /** `ONCHAIN_ORDER_DATA_TYPEHASH` of the settlers whose `InputOrderData` adds `refundTo` (`inputOrderData9737Params`). */
 export const TYPEHASH_9737 = "0x9737b0b362a744b403d9e7aec36e74569a858b0731f589837af18740ee3a3df3";
 
+/** `ONCHAIN_ORDER_DATA_TYPEHASH` of the V2 settlers, whose `InputOrderData` adds the delivery fields (`inputOrderDataV2Params`). */
+export const TYPEHASH_V2 = "0xfa7484201a144df1bbb7510c7adb5925e349e40116dfb14e514c74a42abd469c";
+
 /** Identifies a settler's order format: the `ONCHAIN_ORDER_DATA_TYPEHASH` it was deployed with. */
-export type OrderTypehash = typeof TYPEHASH_16AE | typeof TYPEHASH_9737;
+export type OrderTypehash = typeof TYPEHASH_16AE | typeof TYPEHASH_9737 | typeof TYPEHASH_V2;
 
 /** Minimal Intents (FullSettler) ABI, taken from the TAO Intents docs. */
 export const intentsAbi = parseAbi([
@@ -54,6 +57,16 @@ export const intentsAbi9737 = parseAbi([
   "error FullSettler__InvalidRefundTo()",
 ]);
 
+/** FullSettler ABI for `TYPEHASH_V2` settlers: `intentsAbi9737` plus the errors only V2's `open` raises. */
+export const intentsAbiV2 = parseAbi([
+  ...settlerAbiItems,
+  "event Refunded(bytes32 indexed orderId, address indexed user, address indexed recipient, uint256 amount)",
+  "error FullSettler__InvalidRefundTo()",
+  "error FullSettlerV2__InvalidDelivery()",
+  "error FullSettler__SwapInputNotFullySpent()",
+  "error SubtensorStakingLib__PartialUnstake()",
+]);
+
 /** `InputOrderData` must be encoded as ONE tuple (like Solidity's `abi.encode(struct)`). */
 export const inputOrderDataParams = parseAbiParameters(
   "(address user, address inputTokenToSwapFrom, uint24 poolFee, uint256 inputAmountToSwapFrom, uint32 swapDeadline, address inputToken, uint256 inputAmount, address outputToken, uint256 outputAmount, uint256 destinationChainId, bytes32 recipient, uint16 maxProtocolFeeBps, bytes subtensorData) order",
@@ -62,6 +75,11 @@ export const inputOrderDataParams = parseAbiParameters(
 /** `InputOrderData` for `TYPEHASH_9737` settlers: the same tuple with the refund address appended. */
 export const inputOrderData9737Params = parseAbiParameters(
   "(address user, address inputTokenToSwapFrom, uint24 poolFee, uint256 inputAmountToSwapFrom, uint32 swapDeadline, address inputToken, uint256 inputAmount, address outputToken, uint256 outputAmount, uint256 destinationChainId, bytes32 recipient, uint16 maxProtocolFeeBps, bytes subtensorData, address refundTo) order",
+);
+
+/** `InputOrderData` for `TYPEHASH_V2` settlers: the `TYPEHASH_9737` tuple with the slow-buy delivery fields appended. */
+export const inputOrderDataV2Params = parseAbiParameters(
+  "(address user, address inputTokenToSwapFrom, uint24 poolFee, uint256 inputAmountToSwapFrom, uint32 swapDeadline, address inputToken, uint256 inputAmount, address outputToken, uint256 outputAmount, uint256 destinationChainId, bytes32 recipient, uint16 maxProtocolFeeBps, bytes subtensorData, address refundTo, bytes32 deliveryBeneficiary, uint32 deliveryEid) order",
 );
 
 /** TaoFullSettler `SubtensorData`: ABI-encoded into `InputOrderData.subtensorData`. */

@@ -1,5 +1,5 @@
 import { encodeAbiParameters, pad, zeroAddress, type Address, type Hex } from "viem";
-import { inputOrderDataParams, inputOrderData9737Params, SUBTENSOR_OP_TRANSFER_TAO, subtensorDataParams } from "./abi";
+import { inputOrderDataParams, inputOrderData9737Params, inputOrderDataV2Params, SUBTENSOR_OP_TRANSFER_TAO, subtensorDataParams } from "./abi";
 
 const ZERO_BYTES32: Hex = `0x${"0".repeat(64)}`;
 
@@ -81,6 +81,17 @@ export function buildOrder(input: BuildOrderInput) {
 /** `buildOrder` for a `TYPEHASH_9737` settler: the same order with the refund address appended. */
 export function buildOrder9737(input: BuildOrder9737Input) {
   const orderData = encodeAbiParameters(inputOrderData9737Params, [{ ...inputOrderDataFields(input), refundTo: input.refundTo }]);
+  return { fillDeadline: input.fillDeadline, orderDataType: input.orderDataType, orderData };
+}
+
+/**
+ * `buildOrder9737` for a `TYPEHASH_V2` settler. The delivery fields are for slow buys only (an OFT sent on through
+ * LayerZero); every other order leaves both zero, and the contract rejects one set without the other.
+ */
+export function buildOrderV2(input: BuildOrder9737Input) {
+  const orderData = encodeAbiParameters(inputOrderDataV2Params, [
+    { ...inputOrderDataFields(input), refundTo: input.refundTo, deliveryBeneficiary: ZERO_BYTES32, deliveryEid: 0 },
+  ]);
   return { fillDeadline: input.fillDeadline, orderDataType: input.orderDataType, orderData };
 }
 

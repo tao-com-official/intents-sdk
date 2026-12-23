@@ -26,6 +26,9 @@ export interface OrderRef {
   destinationChainId: number;
   fillDeadline: number;
   openTxHash?: Hash;
+  /** The Intents contracts the order was opened on and is filled on. Absent: the ones the chains run now. */
+  originSettler?: Address;
+  destinationSettler?: Address;
 }
 
 export interface OrderContext {
@@ -56,6 +59,8 @@ export class Order {
   readonly destinationChainId: number;
   readonly fillDeadline: number;
   readonly openTxHash: Hash | undefined;
+  readonly originSettler: Address | undefined;
+  readonly destinationSettler: Address | undefined;
   readonly #ctx: OrderContext;
 
   constructor(ref: OrderRef, ctx: OrderContext) {
@@ -64,6 +69,8 @@ export class Order {
     this.destinationChainId = ref.destinationChainId;
     this.fillDeadline = ref.fillDeadline;
     this.openTxHash = ref.openTxHash;
+    this.originSettler = ref.originSettler;
+    this.destinationSettler = ref.destinationSettler;
     this.#ctx = ctx;
   }
 
@@ -74,6 +81,8 @@ export class Order {
       destinationChainId: this.destinationChainId,
       fillDeadline: this.fillDeadline,
       openTxHash: this.openTxHash,
+      originSettler: this.originSettler,
+      destinationSettler: this.destinationSettler,
     };
   }
 
@@ -86,8 +95,8 @@ export class Order {
   /** One-shot status check (two RPC reads). */
   async getStatus(): Promise<OrderStatus> {
     const [originSettler, destinationSettler] = await Promise.all([
-      this.#ctx.getSettler(this.originChainId),
-      this.#ctx.getSettler(this.destinationChainId),
+      this.originSettler ?? this.#ctx.getSettler(this.originChainId),
+      this.destinationSettler ?? this.#ctx.getSettler(this.destinationChainId),
     ]);
 
     const [fillRecord, originStatus] = await Promise.all([
