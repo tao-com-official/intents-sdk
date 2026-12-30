@@ -23,9 +23,9 @@ export interface Network {
 
 const SEPOLIA = 11155111;
 const SUBTENSOR_TESTNET_EVM = 945;
-const TESTNET_USDC = "0xF93b5E1C50c7C65C339529c9a0E1E8e47E177c9A";
+const TESTNET_USDC = "0x699984F95B8dAEfC6467d5EFFE356427d7D46C39";
 const TESTNET_WTAO = "0x46ca12c03f61336aa9c45BE7d4299E7456b07E79";
-const SEPOLIA_USDC = "0x0370C1d3fcE40e766490bBE8B9e70034a1eCDf35";
+const SEPOLIA_USDC = "0xeda965B20027E55dD94AA0b77a3186C763e22A8B";
 
 // Addresses from tao-intents-smart-contracts `registry/chains/{11155111,945}.json`.
 // `intents` pins `fullSettlerV2`, the only one the dev solver fills from. The dev Quoter still names the V1 settlers in
@@ -37,7 +37,7 @@ const TESTNET_CHAINS: Record<number, ChainOverrides> = {
     nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrl: "https://ethereum-sepolia-rpc.publicnode.com",
     explorerUrl: "https://sepolia.etherscan.io",
-    intents: "0xcE61BC8984f1C674c4B9f1670Aa5ef59d8366288",
+    intents: "0x029BDF7c6F45059904c94bbe56Ef1fEC3A9eB5C9",
     orderTypehash: TYPEHASH_V2,
     usdc: SEPOLIA_USDC,
     uniswap: {
@@ -55,7 +55,7 @@ const TESTNET_CHAINS: Record<number, ChainOverrides> = {
     nativeCurrency: { name: "TAO", symbol: "TAO", decimals: 18 },
     rpcUrl: "https://testnet.prod.tao.com",
     explorerUrl: "https://testnet.taostats.io",
-    intents: "0x6f1525a2Ae4089C5a66ef83cb1518cbc94953E33",
+    intents: "0xf167627E1533E05791d639b9dEDbC59e9C8E1ea3",
     orderTypehash: TYPEHASH_V2,
     usdc: TESTNET_USDC,
     substrateRecipients: true,
