@@ -30,7 +30,7 @@ const SEPOLIA_USDC = "0xeda965B20027E55dD94AA0b77a3186C763e22A8B";
 // Addresses from tao-intents-smart-contracts `registry/chains/{11155111,945}.json`.
 // `intents` pins `fullSettlerV2`, the only one the dev solver fills from. The dev Quoter still names the V1 settlers in
 // `approvalSpender`; the SDK ignores that for a pinned chain.
-// Pinned by hand: a testnet redeploy means updating these two addresses.
+// Pinned by hand: a testnet redeploy means updating the settler and USDC addresses.
 const TESTNET_CHAINS: Record<number, ChainOverrides> = {
   [SEPOLIA]: {
     name: "Sepolia",
