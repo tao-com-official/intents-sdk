@@ -93,6 +93,7 @@ export interface TaoIntentsOptions {
   /**
    * Your TAO.com API key from the partner dashboard. The SDK gets an access token for it and sends it with every
    * quote request.
+   * @deprecated Quotes need no API key. A wrong or revoked key still fails the quote, so leave it out.
    */
   apiKey?: ApiKeyOptions;
   /**
@@ -104,6 +105,7 @@ export interface TaoIntentsOptions {
    * An access token you obtained yourself, sent to the Quoter as `Authorization: Bearer` (a function is called
    * per request). Use `apiKey` instead unless you manage tokens elsewhere; do not pass both. Server-side only: the
    * token also works on the order service, so a browser app sends its quotes through its backend (`quoterUrl`).
+   * @deprecated Quotes need no access token.
    */
   auth?: QuoterAuth;
   /**
